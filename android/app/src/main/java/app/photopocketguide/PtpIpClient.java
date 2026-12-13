@@ -1,0 +1,333 @@
+package app.photopocketguide;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import javax.net.SocketFactory;
+
+/**
+ * Minimal PTP/IP client (ISO 15740 over TCP port 15740), as spoken by the Nikon WU-1a
+ * and by Nikon cameras with built-in Wi-Fi. Pure Java, no Android classes, so it can be
+ * tested on a PC against a fake camera.
+ */
+public class PtpIpClient implements AutoCloseable {
+
+    public static final int PORT = 15740;
+
+    // PTP/IP packet types
+    static final int INIT_COMMAND_REQUEST = 1, INIT_COMMAND_ACK = 2, INIT_EVENT_REQUEST = 3,
+            INIT_EVENT_ACK = 4, INIT_FAIL = 5, OPERATION_REQUEST = 6, OPERATION_RESPONSE = 7,
+            EVENT = 8, START_DATA = 9, DATA = 10, CANCEL = 11, END_DATA = 12,
+            PROBE_REQUEST = 13, PROBE_RESPONSE = 14;
+
+    // PTP operations
+    static final int OP_GET_DEVICE_INFO = 0x1001, OP_OPEN_SESSION = 0x1002, OP_CLOSE_SESSION = 0x1003,
+            OP_GET_PROP_DESC = 0x1014, OP_GET_PROP_VALUE = 0x1015, OP_SET_PROP_VALUE = 0x1016;
+
+    public static final int RC_OK = 0x2001, RC_DEVICE_BUSY = 0x2019, RC_SESSION_ALREADY_OPEN = 0x201E;
+
+    /** Thrown when the camera answers with a response code other than OK. */
+    public static class PtpException extends IOException {
+        public final int code;
+        PtpException(int code, String what) {
+            super(what + ": " + describe(code));
+            this.code = code;
+        }
+    }
+
+    public static String describe(int code) {
+        switch (code) {
+            case 0x2001: return "OK";
+            case 0x2002: return "general error";
+            case 0x2005: return "not supported by this camera";
+            case 0x2006: return "parameter not supported";
+            case 0x200A: return "not supported by this camera";
+            case 0x200F: return "camera refused (check the mode dial and lens)";
+            case 0x2019: return "camera busy";
+            case 0x201B: return "invalid parameter";
+            case 0x201C: return "value not allowed";
+            case 0x201D: return "value not allowed in this mode";
+            case 0x201E: return "session already open";
+            case 0xA002: return "not allowed in this mode";
+            default: return String.format("error 0x%04X", code);
+        }
+    }
+
+    /** A device property description (GetDevicePropDesc). */
+    public static class PropDesc {
+        public int code, dataType;
+        public boolean writable;
+        public long current;
+        public int form; // 0 none, 1 range, 2 enum
+        public long min, max, step;
+        public final List<Long> values = new ArrayList<>();
+    }
+
+    private final SocketFactory factory;
+    private final String host;
+    private final int timeoutMs;
+    private Socket cmd, evt;
+    private InputStream cmdIn;
+    private OutputStream cmdOut;
+    private Thread eventThread;
+    private int tid = 0;
+    private boolean sessionOpen;
+    public String cameraName = "";
+
+    public PtpIpClient(SocketFactory factory, String host, int timeoutMs) {
+        this.factory = factory == null ? SocketFactory.getDefault() : factory;
+        this.host = host;
+        this.timeoutMs = timeoutMs;
+    }
+
+    // ---------- connection ----------
+
+    /** Connects both channels and opens a PTP session. */
+    public void connect(UUID guid, String friendlyName) throws IOException {
+        cmd = factory.createSocket();
+        cmd.connect(new InetSocketAddress(host, PORT), timeoutMs);
+        cmd.setSoTimeout(timeoutMs);
+        cmd.setTcpNoDelay(true);
+        cmdIn = cmd.getInputStream();
+        cmdOut = cmd.getOutputStream();
+
+        ByteBuffer b = le(16 + 2 * (friendlyName.length() + 1) + 4);
+        b.putLong(guid.getMostSignificantBits()).putLong(guid.getLeastSignificantBits());
+        b.put(friendlyName.getBytes(StandardCharsets.UTF_16LE)).putShort((short) 0);
+        b.putInt(0x00010000);
+        writePacket(cmdOut, INIT_COMMAND_REQUEST, b.array());
+
+        Packet ack = readPacket(cmdIn);
+        if (ack.type == INIT_FAIL) throw new IOException("camera refused the connection (try again, or accept it on the camera)");
+        if (ack.type != INIT_COMMAND_ACK) throw new IOException("unexpected reply " + ack.type);
+        ByteBuffer a = ByteBuffer.wrap(ack.payload).order(ByteOrder.LITTLE_ENDIAN);
+        int conn = a.getInt();
+        a.position(a.position() + 16);
+        cameraName = readUtf16z(a);
+
+        evt = factory.createSocket();
+        evt.connect(new InetSocketAddress(host, PORT), timeoutMs);
+        evt.setSoTimeout(timeoutMs);
+        OutputStream evtOut = evt.getOutputStream();
+        writePacket(evtOut, INIT_EVENT_REQUEST, le(4).putInt(conn).array());
+        Packet eack = readPacket(evt.getInputStream());
+        if (eack.type != INIT_EVENT_ACK) throw new IOException("camera refused the event channel");
+        evt.setSoTimeout(0);
+        startEventReader();
+
+        try {
+            transaction(OP_OPEN_SESSION, null, 1);
+        } catch (PtpException e) {
+            if (e.code != RC_SESSION_ALREADY_OPEN) throw e;
+        }
+        sessionOpen = true;
+    }
+
+    /** Drains the event channel and answers keep-alive probes. */
+    private void startEventReader() {
+        final Socket s = evt;
+        eventThread = new Thread(() -> {
+            try {
+                InputStream in = s.getInputStream();
+                OutputStream out = s.getOutputStream();
+                while (!s.isClosed()) {
+                    Packet p = readPacket(in);
+                    if (p.type == PROBE_REQUEST) {
+                        synchronized (out) { writePacket(out, PROBE_RESPONSE, new byte[0]); }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }, "ptpip-events");
+        eventThread.setDaemon(true);
+        eventThread.start();
+    }
+
+    @Override
+    public void close() {
+        if (sessionOpen) {
+            try { transaction(OP_CLOSE_SESSION, null); } catch (IOException ignored) { }
+            sessionOpen = false;
+        }
+        try { if (evt != null) evt.close(); } catch (IOException ignored) { }
+        try { if (cmd != null) cmd.close(); } catch (IOException ignored) { }
+    }
+
+    // ---------- properties ----------
+
+    public PropDesc getPropDesc(int prop) throws IOException {
+        byte[] d = transaction(OP_GET_PROP_DESC, null, prop).data;
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        PropDesc p = new PropDesc();
+        p.code = b.getShort() & 0xFFFF;
+        p.dataType = b.getShort() & 0xFFFF;
+        p.writable = b.get() == 1;
+        readValue(b, p.dataType); // factory default
+        p.current = readValue(b, p.dataType);
+        p.form = b.hasRemaining() ? b.get() & 0xFF : 0;
+        if (p.form == 1) {
+            p.min = readValue(b, p.dataType);
+            p.max = readValue(b, p.dataType);
+            p.step = readValue(b, p.dataType);
+        } else if (p.form == 2) {
+            int n = b.getShort() & 0xFFFF;
+            for (int i = 0; i < n; i++) p.values.add(readValue(b, p.dataType));
+        }
+        return p;
+    }
+
+    public void setPropValue(int prop, int dataType, long value) throws IOException {
+        int size = typeSize(dataType);
+        ByteBuffer b = le(size);
+        writeValue(b, dataType, value);
+        // The camera often says "busy" for a moment after a change; retry briefly.
+        for (int attempt = 0; ; attempt++) {
+            try {
+                transaction(OP_SET_PROP_VALUE, b.array(), prop);
+                return;
+            } catch (PtpException e) {
+                if (e.code != RC_DEVICE_BUSY || attempt >= 10) throw e;
+                try { Thread.sleep(150); } catch (InterruptedException ie) { throw new IOException(ie); }
+            }
+        }
+    }
+
+    // ---------- transactions ----------
+
+    static class Result {
+        int code;
+        byte[] data = new byte[0];
+    }
+
+    /** Runs one PTP operation. dataOut is sent to the camera if not null; data from the camera is returned. */
+    synchronized Result transaction(int op, byte[] dataOut, int... params) throws IOException {
+        int id = ++tid;
+        ByteBuffer req = le(4 + 2 + 4 + 4 * params.length);
+        req.putInt(dataOut != null ? 2 : 1).putShort((short) op).putInt(id);
+        for (int p : params) req.putInt(p);
+        writePacket(cmdOut, OPERATION_REQUEST, req.array());
+
+        if (dataOut != null) {
+            writePacket(cmdOut, START_DATA, le(12).putInt(id).putLong(dataOut.length).array());
+            ByteBuffer end = le(4 + dataOut.length);
+            end.putInt(id).put(dataOut);
+            writePacket(cmdOut, END_DATA, end.array());
+        }
+
+        Result r = new Result();
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        while (true) {
+            Packet p = readPacket(cmdIn);
+            switch (p.type) {
+                case START_DATA:
+                    break;
+                case DATA:
+                case END_DATA:
+                    data.write(p.payload, 4, p.payload.length - 4);
+                    break;
+                case OPERATION_RESPONSE: {
+                    ByteBuffer b = ByteBuffer.wrap(p.payload).order(ByteOrder.LITTLE_ENDIAN);
+                    r.code = b.getShort() & 0xFFFF;
+                    r.data = data.toByteArray();
+                    if (r.code != RC_OK) throw new PtpException(r.code, String.format("operation 0x%04X", op));
+                    return r;
+                }
+                case PROBE_REQUEST:
+                    writePacket(cmdOut, PROBE_RESPONSE, new byte[0]);
+                    break;
+                default:
+                    break; // ignore anything else
+            }
+        }
+    }
+
+    // ---------- wire helpers ----------
+
+    static class Packet {
+        int type;
+        byte[] payload;
+    }
+
+    static ByteBuffer le(int size) {
+        return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    static void writePacket(OutputStream out, int type, byte[] payload) throws IOException {
+        ByteBuffer b = le(8 + payload.length);
+        b.putInt(8 + payload.length).putInt(type).put(payload);
+        out.write(b.array());
+        out.flush();
+    }
+
+    static Packet readPacket(InputStream in) throws IOException {
+        DataInputStream d = new DataInputStream(in);
+        byte[] h = new byte[8];
+        d.readFully(h);
+        ByteBuffer hb = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
+        int len = hb.getInt();
+        if (len < 8 || len > 64 * 1024 * 1024) throw new IOException("bad packet length " + len);
+        Packet p = new Packet();
+        p.type = hb.getInt();
+        p.payload = new byte[len - 8];
+        d.readFully(p.payload);
+        return p;
+    }
+
+    static String readUtf16z(ByteBuffer b) {
+        StringBuilder sb = new StringBuilder();
+        while (b.remaining() >= 2) {
+            char c = b.getChar();
+            if (c == 0) break;
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    static int typeSize(int t) {
+        switch (t) {
+            case 0x0001: case 0x0002: return 1;
+            case 0x0003: case 0x0004: return 2;
+            case 0x0005: case 0x0006: return 4;
+            case 0x0007: case 0x0008: return 8;
+            default: throw new IllegalArgumentException(String.format("unsupported data type 0x%04X", t));
+        }
+    }
+
+    static long readValue(ByteBuffer b, int t) {
+        switch (t) {
+            case 0x0001: return b.get();
+            case 0x0002: return b.get() & 0xFF;
+            case 0x0003: return b.getShort();
+            case 0x0004: return b.getShort() & 0xFFFF;
+            case 0x0005: return b.getInt();
+            case 0x0006: return b.getInt() & 0xFFFFFFFFL;
+            case 0x0007: case 0x0008: return b.getLong();
+            case 0xFFFF: { // PTP string: count of UTF-16 chars, then chars
+                int n = b.get() & 0xFF;
+                b.position(b.position() + 2 * n);
+                return 0;
+            }
+            default: throw new IllegalArgumentException(String.format("unsupported data type 0x%04X", t));
+        }
+    }
+
+    static void writeValue(ByteBuffer b, int t, long v) {
+        switch (typeSize(t)) {
+            case 1: b.put((byte) v); break;
+            case 2: b.putShort((short) v); break;
+            case 4: b.putInt((int) v); break;
+            default: b.putLong(v);
+        }
+    }
+}

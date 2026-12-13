@@ -1,0 +1,134 @@
+"""Fake Nikon camera that speaks PTP/IP on localhost:15740, for testing the app's camera code on a PC.
+
+Usage: python3 fake_camera.py [mode]   (mode: 1=M 2=P 3=A 4=S, default 1)
+Prints each property the client sets, as JSON lines, then exits after one session.
+"""
+import json
+import socket
+import struct
+import sys
+import threading
+
+MODE = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+U8, U16, U32 = 0x0002, 0x0004, 0x0006
+FMT = {U8: "<B", U16: "<H", U32: "<I"}
+
+ISO = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400]
+FNUM = [180, 200, 220, 250, 280, 320, 350, 400, 450, 500, 560, 630, 710, 800, 900, 1000, 1100, 1300, 1400, 1600, 1800, 2000, 2200]
+# shutter times in 1/10000 s, as Nikon reports them, plus Bulb and Time
+SHUT = sorted(max(1, round(10000 * (1 / float(n[2:]) if n.startswith("1/") else float(n)))) for n in ['30', '25', '20', '15', '13', '10', '8', '6', '5', '4', '3', '2.5', '2', '1.6', '1.3', '1', '0.8', '0.6', '1/2', '1/2.5', '1/3', '1/4', '1/5', '1/6', '1/8', '1/10', '1/13', '1/15', '1/20', '1/25', '1/30', '1/40', '1/50', '1/60', '1/80', '1/100', '1/125', '1/160', '1/200', '1/250', '1/320', '1/400', '1/500', '1/640', '1/800', '1/1000', '1/1250', '1/1600', '1/2000', '1/2500', '1/3200', '1/4000', '1/5000', '1/6400', '1/8000']) + [0xFFFFFFFD, 0xFFFFFFFF]
+WB = [2, 4, 5, 6, 7, 0x8010, 0x8011, 0x8012, 0x8013]
+
+props = {
+    0x500E: [U16, MODE, False, None],
+    0x500F: [U16, 400, True, ISO],
+    0x5007: [U16, 560, True, FNUM],
+    0x500D: [U32, 1250, True, SHUT],
+    0x5005: [U16, 2, True, WB],
+    0xD054: [U8, 1, True, None],
+}
+log = []
+busy_once = {"done": False}
+
+
+def recv_exact(s, n):
+    b = b""
+    while len(b) < n:
+        c = s.recv(n - len(b))
+        if not c:
+            raise EOFError
+        b += c
+    return b
+
+
+def recv_packet(s):
+    ln, typ = struct.unpack("<II", recv_exact(s, 8))
+    return typ, recv_exact(s, ln - 8)
+
+
+def send_packet(s, typ, payload=b""):
+    s.sendall(struct.pack("<II", len(payload) + 8, typ) + payload)
+
+
+def prop_desc(code):
+    t, cur, rw, enum = props[code]
+    f = FMT[t]
+    b = struct.pack("<HHB", code, t, 1 if rw else 0) + struct.pack(f, cur) + struct.pack(f, cur)
+    if enum:
+        b += struct.pack("<BH", 2, len(enum)) + b"".join(struct.pack(f, v) for v in enum)
+    else:
+        b += struct.pack("<B", 0)
+    return b
+
+
+def respond(s, code, tid):
+    send_packet(s, 7, struct.pack("<HI", code, tid))
+
+
+def send_data(s, tid, data):
+    send_packet(s, 9, struct.pack("<IQ", tid, len(data)))
+    send_packet(s, 12, struct.pack("<I", tid) + data)
+
+
+def main():
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 15740))
+    srv.listen(2)
+    print("ready", flush=True)
+    cmd, _ = srv.accept()
+    typ, p = recv_packet(cmd)
+    assert typ == 1, typ
+    name = p[16:-4].decode("utf-16le").rstrip("\x00")
+    send_packet(cmd, 2, struct.pack("<I", 7) + b"\x11" * 16 + "D7100\x00".encode("utf-16le") + struct.pack("<I", 0x10000))
+    evt, _ = srv.accept()
+    typ, p = recv_packet(evt)
+    assert typ == 3 and struct.unpack("<I", p)[0] == 7
+    send_packet(evt, 4)
+    # keep-alive probe on the event channel; the client must answer it
+    send_packet(evt, 13)
+    probe = {}
+    threading.Thread(target=lambda: probe.update(ans=recv_packet(evt)[0]), daemon=True).start()
+
+    while True:
+        try:
+            typ, p = recv_packet(cmd)
+        except EOFError:
+            break
+        assert typ == 6, typ
+        phase, op, tid = struct.unpack("<IHI", p[:10])
+        params = struct.unpack("<%dI" % ((len(p) - 10) // 4), p[10:])
+        if op == 0x1002:
+            respond(cmd, 0x2001, tid)
+        elif op == 0x1003:
+            respond(cmd, 0x2001, tid)
+            break
+        elif op == 0x1014:
+            if params[0] in props:
+                send_data(cmd, tid, prop_desc(params[0]))
+                respond(cmd, 0x2001, tid)
+            else:
+                respond(cmd, 0x200A, tid)
+        elif op == 0x1016:
+            t1, _ = recv_packet(cmd)
+            t2, d = recv_packet(cmd)
+            assert t1 == 9 and t2 == 12, (t1, t2)
+            code = params[0]
+            t, cur, rw, enum = props[code]
+            val = struct.unpack(FMT[t], d[4:])[0]
+            if not busy_once["done"]:
+                busy_once["done"] = True
+                respond(cmd, 0x2019, tid)
+                continue
+            if enum and val not in enum:
+                respond(cmd, 0x201C, tid)
+                continue
+            props[code][1] = val
+            log.append({"prop": hex(code), "value": val})
+            respond(cmd, 0x2001, tid)
+        else:
+            respond(cmd, 0x2005, tid)
+    print(json.dumps({"client": name, "set": log, "probe_answered": probe.get("ans") == 14}), flush=True)
+
+
+main()

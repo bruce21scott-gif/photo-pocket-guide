@@ -159,6 +159,19 @@ dd{margin:2px 0 0;color:var(--ink)}
 footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding:14px 0 30px}
 footer a{color:var(--accent)}
 [hidden]{display:none!important}
+.sendcam{display:block;width:100%;margin-top:10px;font:600 16px var(--body);padding:10px 12px;border-radius:8px;border:0;background:var(--c-k);color:#fff;cursor:pointer}
+.sender .sbody{flex:1;overflow:auto;padding:14px 16px 40px;max-width:680px;width:100%;margin:0 auto}
+.sender .srow{font:600 15px var(--body);margin:14px 0 6px}
+.sender .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.sender .srow.iso{color:var(--c-f)}.sender .srow.ap{color:var(--c-c)}.sender .srow.sh{color:var(--c-p)}.sender .srow.wb{color:var(--c-m)}
+.sender .chips{margin-bottom:4px}
+.sender .shelp{color:var(--muted);font-size:14px;margin:0 0 6px}
+.sender .sgo{display:block;width:100%;margin-top:18px;font:600 18px var(--body);padding:13px;border-radius:8px;border:0;background:var(--c-k);color:#fff;cursor:pointer}
+.sender .sgo:disabled{opacity:.6}
+.sender .sres{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.sender .sres p{margin:0 0 6px}
+.sender .sres .ok{color:var(--c-w);font-weight:600}
+.sender .sres .no{color:#c0392b;font-weight:600}
 .addmine{display:flex;align-items:center;justify-content:center;min-height:64px;font:600 16px var(--body);color:var(--accent);background:transparent;border:2px dashed var(--line);border-radius:10px;cursor:pointer;padding:12px}
 #view-guides>.addmine,#view-cards>.addmine{width:100%;margin-top:10px}
 .tile.mine{border-color:var(--mark)}
@@ -730,6 +743,7 @@ details.mine{border-color:var(--mark)}
     if(t.sub)d.appendChild(el("p","tsub",t.sub));
     if(t.sec)t.sec.forEach(function(sc){if(sc[0])d.appendChild(el("div","sech",sc[0]));var u=el("ul","secl");sc[1].forEach(function(x){u.appendChild(el("li",null,x));});d.appendChild(u);});
     if(t.s){var dl=el("dl","kv set");[["ISO",t.s[0]],["Aperture",t.s[1]],["Shutter",t.s[2]]].forEach(function(r){dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,r[1]));});d.appendChild(dl);}
+    if(t.s&&t.s.length===3&&window.PPGCamera){var cb=el("button","sendcam","Send to camera");cb.type="button";cb.addEventListener("click",function(){openSend(t);});d.appendChild(cb);}
     if(t.kv){var k=el("dl","kv");t.kv.forEach(function(r){k.appendChild(el("dt",null,r[0]));k.appendChild(el("dd",null,r[1]));});d.appendChild(k);}
     if(t.l){var ul=el("ul");t.l.forEach(function(x){ul.appendChild(el("li",null,x));});d.appendChild(ul);}
     if(t.tb){var sc=el("div","scroll"),tb=el("table");t.tb.forEach(function(r,i){var tr=el("tr");r.forEach(function(c){tr.appendChild(el(i?"td":"th",null,c));});tb.appendChild(tr);});sc.appendChild(tb);d.appendChild(sc);}
@@ -905,6 +919,71 @@ details.mine{border-color:var(--mark)}
     var w=where.split(":");$("ed-head").textContent=(it?"Edit":"Add")+(w[1]?" to "+w[1]:where==="guides"?" a guide":where==="cards"?" a tip card":"");
     if(!view)setTimeout(function(){$("ed-title").focus();},50);
   }
+  /* Send to camera: only in the Android app, which provides window.PPGCamera. */
+  var CAM={iso:[50,100,200,400,800,1600,3200,6400],f:[1.4,2,2.8,4,5.6,8,11,16,22],
+    sh:[30,15,8,4,2,1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000,1/2000,1/4000,1/8000],
+    wb:["Keep","Auto","Daylight","Cloudy","Shade","Tungsten","Fluorescent","Flash"]};
+  function camNum(x,kind){x=x.trim().replace(/^f\//,"").replace(/\s*s$/,"");
+    if(kind==="sh"&&x.indexOf("/")>0){var a=x.split("/");return +a[0]/+a[1];}return parseFloat(x);}
+  function camOptions(text,kind){
+    var faster=/or faster/.test(text),parts=text.replace(/or faster/,"").split(/\s+to\s+/),ends=[];
+    parts.forEach(function(x){var v=camNum(x,kind);if(v>0)ends.push(v);});
+    if(!ends.length)return [];
+    var lo=Math.min.apply(null,ends),hi=Math.max.apply(null,ends);
+    if(faster)lo=lo/4;
+    var out=ends.slice();
+    CAM[kind].forEach(function(v){if(v>lo*1.01&&v<hi*0.99)out.push(v);});
+    if(faster)CAM[kind].forEach(function(v){if(v<ends[0]*0.99&&v>=lo*0.99)out.push(v);});
+    out=out.filter(function(v,i){return out.indexOf(v)===i;});
+    out.sort(function(a,b){return kind==="sh"?b-a:a-b;});
+    return out.map(function(v){return {v:v,label:camLabel(v,kind),first:v===ends[0]};});
+  }
+  function camLabel(v,kind){
+    if(kind==="iso")return String(v);
+    if(kind==="f")return "f/"+(Math.round(v*10)/10);
+    return v>=1?(Math.round(v*10)/10)+" s":"1/"+Math.round(1/v);
+  }
+  var SEND={pick:{}};
+  function buildSender(){
+    var f=el("div","viewer sender");f.id="sender";f.hidden=true;
+    f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
+      '<div class="sbody"><p class="shelp">Plug the WU-1a into the camera and switch it on, join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
+      '<div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div></div>';
+    document.body.appendChild(f);
+    $("sd-close").addEventListener("click",function(){f.hidden=true;});
+    $("sd-go").addEventListener("click",camSend);
+    return f;
+  }
+  function openSend(t){
+    var f=$("sender")||buildSender();
+    $("sd-head").textContent=t.t;$("sd-res").hidden=true;$("sd-go").disabled=false;
+    var rows=$("sd-rows");rows.innerHTML="";SEND.pick={};
+    [["iso","ISO",t.s[0]],["ap","Aperture",t.s[1],"f"],["sh","Shutter",t.s[2]],["wb","White balance",null]].forEach(function(r){
+      var kind=r[3]||r[0],opts=r[0]==="wb"?CAM.wb.map(function(w,i){return {v:w,label:w==="Keep"?"Keep camera's":w,first:i===0};}):camOptions(r[2],kind);
+      if(!opts.length)return;
+      rows.appendChild(el("div","srow "+r[0],r[1]+(r[2]?" · "+r[2]:"")));
+      var c=el("div","chips");
+      opts.forEach(function(o){var b=el("button","chip",o.label);b.type="button";b.setAttribute("aria-pressed",o.first?"true":"false");
+        if(o.first)SEND.pick[r[0]]=o.v;
+        b.addEventListener("click",function(){[].forEach.call(c.children,function(x){x.setAttribute("aria-pressed","false");});b.setAttribute("aria-pressed","true");SEND.pick[r[0]]=o.v;});
+        c.appendChild(b);});
+      rows.appendChild(c);
+    });
+    f.hidden=false;
+  }
+  function camSend(){
+    var p=SEND.pick,res=$("sd-res");
+    $("sd-go").disabled=true;res.hidden=false;res.innerHTML="";res.appendChild(el("p",null,"Sending to the camera…"));
+    clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera. Check the phone is on the WU-1a's Wi-Fi."});},30000);
+    window.PPGCamera.send(JSON.stringify({iso:p.iso||0,f:p.ap||0,shutter:p.sh||0,wb:p.wb&&p.wb!=="Keep"?p.wb:""}));
+  }
+  window.ppgCameraResult=function(r){
+    clearTimeout(SEND.timer);var res=$("sd-res");if(!res)return;
+    $("sd-go").disabled=false;res.innerHTML="";
+    if(r.error){res.appendChild(el("p","no",r.error));return;}
+    res.appendChild(el("p",null,"Connected to "+(r.camera||"the camera")+(r.mode?", mode "+r.mode:"")+"."));
+    (r.lines||[]).forEach(function(l){var q=el("p");q.appendChild(el("span",l.ok?"ok":"no",(l.ok?"✓ ":"✗ ")+l.name+": "));q.appendChild(document.createTextNode(l.value));res.appendChild(q);});
+  };
   function buildEditor(){
     var cats=Object.keys(CATS).map(function(k){return '<option value="'+k+'">'+CATS[k]+'</option>';}).join("");
     var f=el("div","viewer editor");f.id="editor";f.hidden=true;
