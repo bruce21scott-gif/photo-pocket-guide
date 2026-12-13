@@ -172,6 +172,17 @@ footer a{color:var(--accent)}
 .sender .sres p{margin:0 0 6px}
 .sender .sres .ok{color:var(--c-w);font-weight:600}
 .sender .sres .no{color:#c0392b;font-weight:600}
+.sender .srow.lens{color:var(--c-w)}.sender .srow.fl{color:var(--c-o)}
+.sender .snote{margin:4px 0 0;padding:8px 10px;border-left:3px solid var(--c-f);background:var(--surface);font-size:14px;border-radius:4px}
+.sender .lensform{margin:8px 0 4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.sender .lensform label{display:block;font-weight:600;font-size:14px;margin:0 0 8px}
+.sender .lensform input[type=text],.sender .lensform input[type=number]{display:block;width:100%;margin-top:4px;font:400 16px var(--body);padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.sender .lensform .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sender .lensform .vr{display:flex;align-items:center;gap:8px}
+.sender .lensform .lfb{display:flex;gap:8px}
+.sender .lensform button{font:600 15px var(--body);padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.sender .lensform button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);flex:1}
+.sender .linkbtn{margin:6px 0 0}
 .addmine{display:flex;align-items:center;justify-content:center;min-height:64px;font:600 16px var(--body);color:var(--accent);background:transparent;border:2px dashed var(--line);border-radius:10px;cursor:pointer;padding:12px}
 #view-guides>.addmine,#view-cards>.addmine{width:100%;margin-top:10px}
 .tile.mine{border-color:var(--mark)}
@@ -944,6 +955,49 @@ details.mine{border-color:var(--mark)}
     return v>=1?(Math.round(v*10)/10)+" s":"1/"+Math.round(1/v);
   }
   var SEND={pick:{}};
+  /* Lenses: built-in Nikon F-mount lenses commonly used on the D7100, plus your own (saved on this phone). */
+  var LENSES=[
+    {id:"18-55",name:"18-55mm f/3.5-5.6 VR",fw:18,ft:55,aw:3.5,at:5.6,amin:22,vr:1},
+    {id:"18-105",name:"18-105mm f/3.5-5.6 VR",fw:18,ft:105,aw:3.5,at:5.6,amin:22,vr:1},
+    {id:"18-140",name:"18-140mm f/3.5-5.6 VR",fw:18,ft:140,aw:3.5,at:5.6,amin:22,vr:1},
+    {id:"35dx",name:"35mm f/1.8 DX",fw:35,ft:35,aw:1.8,at:1.8,amin:22,vr:0},
+    {id:"50",name:"50mm f/1.8",fw:50,ft:50,aw:1.8,at:1.8,amin:16,vr:0},
+    {id:"70-300",name:"70-300mm f/4.5-5.6 VR",fw:70,ft:300,aw:4.5,at:5.6,amin:32,vr:1}
+  ];
+  var FSTOPS=[1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22,25,29,32];
+  var SH3=[30,25,20,15,13,10,8,6,5,4,3,2.5,2,1.6,1.3,1,.8,.6,1/2,1/2.5,1/3,1/4,1/5,1/6,1/8,1/10,1/13,1/15,1/20,1/25,1/30,1/40,1/50,1/60,1/80,1/100,1/125,1/160,1/200,1/250,1/320,1/400,1/500,1/640,1/800,1/1000,1/1250,1/1600,1/2000,1/2500,1/3200,1/4000,1/5000,1/6400,1/8000];
+  function lsGet(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}}
+  function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+  function allLenses(){return lsGet("ppg-mylenses",[]).concat(LENSES);}
+  function curLens(){var id=lsGet("ppg-lens","");return allLenses().filter(function(l){return l.id===id;})[0]||null;}
+  function nearest(list,v){var b=list[0];list.forEach(function(x){if(Math.abs(Math.log(x/v))<Math.abs(Math.log(b/v)))b=x;});return b;}
+  /* Widest aperture at a focal length: zoom lenses get darker as you zoom in. */
+  function lensMaxAp(l,f){if(l.fw===l.ft||l.aw===l.at)return l.aw;
+    var t=Math.log(f/l.fw)/Math.log(l.ft/l.fw);t=Math.max(0,Math.min(1,t));
+    var a=l.aw*Math.pow(l.at/l.aw,t);var s=FSTOPS.filter(function(x){return x>=a-0.05;});return s.length?s[0]:l.at;}
+  /* Slowest safe handheld shutter: 1/(focal x 1.5 crop), two stops slower with VR. */
+  function safeShutter(l,f){var s=1/(f*1.5);if(l.vr)s=s*4;var ok=SH3.filter(function(x){return x<=s*1.01;});return ok.length?ok[0]:SH3[SH3.length-1];}
+  function focalOptions(l){if(l.fw===l.ft)return [l.fw];
+    var o=[l.fw];[24,35,50,70,85,105,135,200,300].forEach(function(f){if(f>l.fw&&f<l.ft)o.push(f);});o.push(l.ft);return o;}
+  /* Adjust the tile's options for the chosen lens and focal length. Returns {ap,sh,notes}. */
+  function lensAdjust(t,l,f,ap,sh){
+    var notes=[];if(!l)return {ap:ap,sh:sh,notes:notes};
+    var maxAp=lensMaxAp(l,f),ap2=ap.filter(function(o){return o.v>=maxAp-0.05&&o.v<=l.amin+0.05;});
+    if(!ap2.length){var v=ap.length&&ap[0].v>l.amin?l.amin:maxAp;ap2=[{v:v,label:camLabel(v,"f"),first:true}];
+      notes.push(v===maxAp?"This lens opens to f/"+(Math.round(maxAp*10)/10)+" at "+f+" mm, so that's the widest you can get. Raise the ISO a stop or two to make up for it.":"This lens stops down to f/"+l.amin+" at most.");}
+    else if(ap2.length<ap.length){notes.push("At "+f+" mm this lens opens to f/"+(Math.round(maxAp*10)/10)+", so the wider settings are left out.");}
+    if(!ap2.some(function(o){return o.first;}))ap2[0].first=true;
+    var slowest=Math.max.apply(null,sh.map(function(o){return o.v;}).concat([0]));
+    var sh2=sh;
+    if(slowest<0.5){ /* not a tripod shot */
+      var safe=safeShutter(l,f);sh2=sh.filter(function(o){return o.v<=safe*1.01;});
+      if(!sh2.length){sh2=[{v:safe,label:camLabel(safe,"sh"),first:true}];
+        notes.push("Handheld at "+f+" mm"+(l.vr?" with VR":"")+", use "+camLabel(safe,"sh")+" or faster to avoid shake. Raise the ISO to keep the brightness.");}
+      else if(sh2.length<sh.length){notes.push("Slower speeds are left out: they'd risk shake at "+f+" mm handheld.");}
+      if(!sh2.some(function(o){return o.first;}))sh2[0].first=true;
+    }
+    return {ap:ap2,sh:sh2,notes:notes};
+  }
   function buildSender(){
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
@@ -954,12 +1008,53 @@ details.mine{border-color:var(--mark)}
     $("sd-go").addEventListener("click",camSend);
     return f;
   }
+  function chipRow(rows,cls,title,opts,onPick){
+    rows.appendChild(el("div","srow "+cls,title));
+    var c=el("div","chips");
+    opts.forEach(function(o){var b=el("button","chip",o.label);b.type="button";b.setAttribute("aria-pressed",o.first?"true":"false");
+      b.addEventListener("click",function(){[].forEach.call(c.children,function(x){x.setAttribute("aria-pressed","false");});b.setAttribute("aria-pressed","true");onPick(o.v);});
+      c.appendChild(b);});
+    rows.appendChild(c);return c;
+  }
+  function lensForm(rows,t){
+    var f=el("div","lensform");
+    f.innerHTML='<label>Lens name<input type="text" id="lf-name" maxlength="60" placeholder="e.g. 18-105mm f/3.5-5.6 VR"></label>'+
+      '<div class="two"><label>Shortest mm<input type="number" id="lf-fw" inputmode="numeric" min="4" max="2000"></label><label>Longest mm<input type="number" id="lf-ft" inputmode="numeric" min="4" max="2000" placeholder="same if prime"></label></div>'+
+      '<div class="two"><label>Widest f/ at short end<input type="number" id="lf-aw" inputmode="decimal" step="0.1" min="0.9" max="16"></label><label>Widest f/ at long end<input type="number" id="lf-at" inputmode="decimal" step="0.1" min="0.9" max="16" placeholder="same if fixed"></label></div>'+
+      '<label class="vr"><input type="checkbox" id="lf-vr"> Has VR (vibration reduction)</label>'+
+      '<div class="lfb"><button type="button" class="primary" id="lf-save">Save lens</button><button type="button" id="lf-cancel">Cancel</button></div>';
+    rows.appendChild(f);
+    $("lf-cancel").addEventListener("click",function(){SEND.adding=false;drawSend(t);});
+    $("lf-save").addEventListener("click",function(){
+      var n=$("lf-name").value.trim(),fw=+$("lf-fw").value,ft=+$("lf-ft").value||fw,aw=+$("lf-aw").value,at=+$("lf-at").value||aw;
+      if(!n||!(fw>0)||!(aw>0)){alert("Please fill in the name, shortest mm and widest f/.");return;}
+      if(ft<fw){var x=ft;ft=fw;fw=x;}
+      var l={id:"my-"+Date.now(),name:n,fw:fw,ft:ft,aw:aw,at:Math.max(at,aw),amin:22,vr:$("lf-vr").checked?1:0,mine:1};
+      lsSet("ppg-mylenses",lsGet("ppg-mylenses",[]).concat([l]));lsSet("ppg-lens",l.id);lsSet("ppg-focal",fw);
+      SEND.adding=false;drawSend(t);});
+  }
   function openSend(t){
     var f=$("sender")||buildSender();
-    $("sd-head").textContent=t.t;$("sd-res").hidden=true;$("sd-go").disabled=false;
+    $("sd-head").textContent=t.t;$("sd-res").hidden=true;$("sd-go").disabled=false;SEND.adding=false;
+    drawSend(t);f.hidden=false;
+  }
+  function drawSend(t){
     var rows=$("sd-rows");rows.innerHTML="";SEND.pick={};
-    [["iso","ISO",t.s[0]],["ap","Aperture",t.s[1],"f"],["sh","Shutter",t.s[2]],["wb","White balance",null]].forEach(function(r){
-      var kind=r[3]||r[0],opts=r[0]==="wb"?CAM.wb.map(function(w,i){return {v:w,label:w==="Keep"?"Keep camera's":w,first:i===0};}):camOptions(r[2],kind);
+    var lens=curLens();
+    var lensOpts=[{v:"",label:"Any lens",first:!lens}].concat(allLenses().map(function(l){return {v:l.id,label:l.name,first:!!lens&&l.id===lens.id};}));
+    lensOpts.push({v:"+",label:"+ Add my lens",first:false});
+    chipRow(rows,"lens","Lens",lensOpts,function(v){if(v==="+"){SEND.adding=true;}else{SEND.adding=false;lsSet("ppg-lens",v);var nl=curLens();if(nl)lsSet("ppg-focal",nl.fw);}drawSend(t);});
+    if(SEND.adding){lensForm(rows,t);return;}
+    var focal=0;
+    if(lens){
+      if(lens.mine){var rm=el("button","linkbtn","Remove this lens");rm.type="button";rm.addEventListener("click",function(){if(confirm("Remove "+lens.name+"?")){lsSet("ppg-mylenses",lsGet("ppg-mylenses",[]).filter(function(x){return x.id!==lens.id;}));lsSet("ppg-lens","");drawSend(t);}});rows.appendChild(rm);}
+      var fo=focalOptions(lens);focal=+lsGet("ppg-focal",lens.fw);if(fo.indexOf(focal)<0)focal=lens.fw;
+      if(fo.length>1)chipRow(rows,"fl","Focal length",fo.map(function(x){return {v:x,label:x+" mm",first:x===focal};}),function(v){lsSet("ppg-focal",v);drawSend(t);});
+    }
+    var adj=lensAdjust(t,lens,focal,camOptions(t.s[1],"f"),camOptions(t.s[2],"sh"));
+    adj.notes.forEach(function(n){rows.appendChild(el("p","snote",n));});
+    [["iso","ISO",t.s[0]],["ap","Aperture",t.s[1],"f",adj.ap],["sh","Shutter",t.s[2],"sh",adj.sh],["wb","White balance",null]].forEach(function(r){
+      var kind=r[3]||r[0],opts=r[4]||(r[0]==="wb"?CAM.wb.map(function(w,i){return {v:w,label:w==="Keep"?"Keep camera's":w,first:i===0};}):camOptions(r[2],kind));
       if(!opts.length)return;
       rows.appendChild(el("div","srow "+r[0],r[1]+(r[2]?" · "+r[2]:"")));
       var c=el("div","chips");
@@ -969,7 +1064,6 @@ details.mine{border-color:var(--mark)}
         c.appendChild(b);});
       rows.appendChild(c);
     });
-    f.hidden=false;
   }
   function camSend(){
     var p=SEND.pick,res=$("sd-res");
