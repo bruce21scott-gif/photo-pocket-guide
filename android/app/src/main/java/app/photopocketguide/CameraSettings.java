@@ -97,7 +97,7 @@ public class CameraSettings {
             if (r.iso > 0) {
                 setNearest(cam, rep, "ISO", PROP_ISO, r.iso, false, v -> "ISO " + v);
                 // On Nikon, Auto ISO would override the ISO we just set.
-                try {
+                if (cam.supports(PROP_NIKON_ISO_AUTO)) try {
                     PtpIpClient.PropDesc auto = cam.getPropDesc(PROP_NIKON_ISO_AUTO);
                     if (auto.current != 0 && auto.writable) {
                         cam.setPropValue(PROP_NIKON_ISO_AUTO, auto.dataType, 0);
@@ -130,11 +130,57 @@ public class CameraSettings {
         }
     }
 
+    static final int PROP_FOCAL_LENGTH = 0x5008, PROP_NIKON_FOCAL_MIN = 0xD0E3, PROP_NIKON_FOCAL_MAX = 0xD0E4,
+            PROP_NIKON_AP_AT_MIN = 0xD0E5, PROP_NIKON_AP_AT_MAX = 0xD0E6;
+
+    /**
+     * Reads the lens on the camera: current focal length, zoom range and widest apertures.
+     * Returns JSON {connected, error, mode, focal, fmin, fmax, amin, amax}; 0 means unknown.
+     */
+    public static String readLens(SocketFactory factory, String host, UUID guid) {
+        boolean connected = false;
+        String error = "", mode = "", camera = "";
+        double focal = 0, fmin = 0, fmax = 0, amin = 0, amax = 0;
+        try (PtpIpClient cam = new PtpIpClient(factory, host, 5000)) {
+            try {
+                cam.connect(guid, "Photo Pocket Guide");
+                connected = true;
+                camera = cam.cameraName;
+                try { mode = modeName((int) cam.getPropDesc(PROP_EXPOSURE_PROGRAM).current); } catch (PtpIpClient.PtpException ignored) { }
+                focal = readHundredths(cam, PROP_FOCAL_LENGTH);
+                fmin = readHundredths(cam, PROP_NIKON_FOCAL_MIN);
+                fmax = readHundredths(cam, PROP_NIKON_FOCAL_MAX);
+                amin = readHundredths(cam, PROP_NIKON_AP_AT_MIN);
+                amax = readHundredths(cam, PROP_NIKON_AP_AT_MAX);
+                if (focal == 0) error = "The camera didn't report a focal length. Is the lens attached and switched to A (not M) on the aperture/focus switch?";
+            } catch (IOException e) {
+                error = (connected ? "Lost the camera: " : "Couldn't reach the camera: ") + e.getMessage();
+            }
+        }
+        return String.format(Locale.ROOT,
+                "{\"connected\":%b,\"camera\":%s,\"error\":%s,\"mode\":%s,\"focal\":%.2f,\"fmin\":%.2f,\"fmax\":%.2f,\"amin\":%.2f,\"amax\":%.2f}",
+                connected, Report.q(camera), Report.q(error), Report.q(mode), focal, fmin, fmax, amin, amax);
+    }
+
+    /** A property in hundredths (focal length in 0.01 mm, aperture in 0.01 f-stops), or 0 if unsupported. */
+    static double readHundredths(PtpIpClient cam, int prop) throws IOException {
+        if (!cam.supports(prop)) return 0;
+        try {
+            return cam.getPropDesc(prop).current / 100.0;
+        } catch (PtpIpClient.PtpException e) {
+            return 0;
+        }
+    }
+
     interface Fmt { String f(long v); }
 
     /** Picks the camera's value closest to the target (on a log scale if asked) and sets it. */
     static void setNearest(PtpIpClient cam, Report rep, String name, int prop, double target, boolean logScale, Fmt fmt) {
         if (cam.broken) return;
+        if (!cam.supports(prop)) {
+            rep.lines.add(new Line(name, "this camera doesn't let the phone set it", false));
+            return;
+        }
         try {
             PtpIpClient.PropDesc d = cam.getPropDesc(prop);
             if (!d.writable) {

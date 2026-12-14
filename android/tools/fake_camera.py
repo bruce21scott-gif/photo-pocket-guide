@@ -27,6 +27,12 @@ props = {
     0x500D: [U32, 1250, True, SHUT],
     0x5005: [U16, 2, True, WB],
     0xD054: [U8, 1, True, None],
+    # lens: Tamron 18-400 at 135 mm
+    0x5008: [U32, 13500, False, None],
+    0xD0E3: [U32, 1800, False, None],
+    0xD0E4: [U32, 40000, False, None],
+    0xD0E5: [U16, 350, False, None],
+    0xD0E6: [U16, 630, False, None],
 }
 log = []
 busy_once = {"done": False}
@@ -60,6 +66,27 @@ def prop_desc(code):
     else:
         b += struct.pack("<B", 0)
     return b
+
+
+MODEL = sys.argv[2] if len(sys.argv) > 2 else "D7100"
+
+
+def ptp_str(t):
+    if not t:
+        return b"\x00"
+    t += "\x00"
+    return bytes([len(t)]) + t.encode("utf-16le")
+
+
+def u16_array(vals):
+    return struct.pack("<I", len(vals)) + b"".join(struct.pack("<H", v) for v in vals)
+
+
+def device_info():
+    return (struct.pack("<HIH", 100, 0x0A, 100) + ptp_str("microsoft.com: 1.0") + struct.pack("<H", 0)
+            + u16_array([0x1001, 0x1002, 0x1003, 0x1014, 0x1016]) + u16_array([0x4002])
+            + u16_array(sorted(props)) + u16_array([0x3801]) + u16_array([0x3801])
+            + ptp_str("Nikon Corporation") + ptp_str(MODEL) + ptp_str("V1.00") + ptp_str("1234567"))
 
 
 def respond(s, code, tid):
@@ -104,7 +131,7 @@ def main():
         phase, op, tid = struct.unpack("<IHI", p[:10])
         params = struct.unpack("<%dI" % ((len(p) - 10) // 4), p[10:])
         if op == 0x1001:
-            send_data(cmd, tid, b"\x64\x00")
+            send_data(cmd, tid, device_info())
             respond(cmd, 0x2001, tid)
         elif op == 0x1002:
             assert params[0] in (7, 1), params

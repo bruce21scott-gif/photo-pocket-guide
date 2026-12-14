@@ -183,6 +183,8 @@ footer a{color:var(--accent)}
 .sender .lensform button{font:600 15px var(--body);padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .sender .lensform button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);flex:1}
 .sender .linkbtn{margin:6px 0 0}
+.sender .lensinfo{margin:0 0 6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:15px}
+.sender .lensinfo .linkbtn{margin:0 0 0 8px}
 .addmine{display:flex;align-items:center;justify-content:center;min-height:64px;font:600 16px var(--body);color:var(--accent);background:transparent;border:2px dashed var(--line);border-radius:10px;cursor:pointer;padding:12px}
 #view-guides>.addmine,#view-cards>.addmine{width:100%;margin-top:10px}
 .tile.mine{border-color:var(--mark)}
@@ -812,7 +814,10 @@ details.mine{border-color:var(--mark)}
     [].forEach.call(document.querySelectorAll("#view-nikon .tiles"),function(g){var any=g.querySelector(".tile:not([hidden])");g.hidden=!any;var note=g.previousElementSibling,head=note&&note.previousElementSibling;if(note)note.hidden=!any;if(head)head.hidden=!any;});
     $("nempty").hidden=shown>0;
   }
-  var VIEWS=["cards","tiles","guides","nikon"];
+  /* The Android app tells the page whose copy it is. Greg's copy has no Nikon cheats tab and no preset lenses. */
+  var EDITION=window.PPGCamera&&window.PPGCamera.edition?String(window.PPGCamera.edition()):"";
+  if(EDITION==="greg"){$("tab-nikon").hidden=true;var hs=document.querySelector("header .sub");if(hs)hs.textContent="72 tips cards, settings tiles and 12 quick guides. Add your own anywhere with +.";}
+  var VIEWS=EDITION==="greg"?["cards","tiles","guides"]:["cards","tiles","guides","nikon"];
   var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",nikon:"Search, e.g. autofocus, Sigma, kids"};
   function fromHash(){var h=location.hash.replace("#","");return VIEWS.indexOf(h)>=0?h:"cards";}
   function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else filterGuides();}
@@ -967,7 +972,7 @@ details.mine{border-color:var(--mark)}
   var SH3=[30,25,20,15,13,10,8,6,5,4,3,2.5,2,1.6,1.3,1,.8,.6,1/2,1/2.5,1/3,1/4,1/5,1/6,1/8,1/10,1/13,1/15,1/20,1/25,1/30,1/40,1/50,1/60,1/80,1/100,1/125,1/160,1/200,1/250,1/320,1/400,1/500,1/640,1/800,1/1000,1/1250,1/1600,1/2000,1/2500,1/3200,1/4000,1/5000,1/6400,1/8000];
   function lsGet(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}}
   function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
-  function allLenses(){return lsGet("ppg-mylenses",[]).concat(LENSES);}
+  function allLenses(){return lsGet("ppg-mylenses",[]).concat(EDITION==="greg"?[]:LENSES);}
   function curLens(){var id=lsGet("ppg-lens","");return allLenses().filter(function(l){return l.id===id;})[0]||null;}
   function nearest(list,v){var b=list[0];list.forEach(function(x){if(Math.abs(Math.log(x/v))<Math.abs(Math.log(b/v)))b=x;});return b;}
   /* Widest aperture at a focal length: zoom lenses get darker as you zoom in. */
@@ -1000,8 +1005,8 @@ details.mine{border-color:var(--mark)}
   function buildSender(){
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
-      '<div class="sbody"><p class="shelp">Plug the WU-1a into the camera and switch it on, join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div></div>';
+      '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
+      '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div></div>';
     document.body.appendChild(f);
     $("sd-close").addEventListener("click",function(){f.hidden=true;});
     $("sd-go").addEventListener("click",camSend);
@@ -1036,9 +1041,37 @@ details.mine{border-color:var(--mark)}
     var f=$("sender")||buildSender();
     $("sd-head").textContent=t.t;$("sd-res").hidden=true;$("sd-go").disabled=false;SEND.adding=false;
     drawSend(t);f.hidden=false;
+    camReadLens();
   }
+  /* Ask the camera which lens is on and where it is zoomed, then pick that lens and focal length. */
+  function camReadLens(){
+    var info=$("sd-lensinfo");if(!window.PPGCamera||!window.PPGCamera.readLens){info.hidden=true;return;}
+    info.hidden=false;info.textContent="Reading the lens from the camera…";
+    clearTimeout(SEND.lensTimer);SEND.lensTimer=setTimeout(function(){window.ppgCameraLens({error:"No answer from the camera."});},25000);
+    window.PPGCamera.readLens();
+  }
+  window.ppgCameraLens=function(r){
+    clearTimeout(SEND.lensTimer);var info=$("sd-lensinfo");if(!info||$("sender").hidden)return;
+    info.innerHTML="";
+    var again=el("button","linkbtn","Read again");again.type="button";again.addEventListener("click",camReadLens);
+    if(r.error||!r.focal){info.appendChild(document.createTextNode((r.error||"The camera didn't say.")+" Pick the lens and focal length below."));info.appendChild(again);return;}
+    var focal=Math.round(r.focal),lens=null;
+    if(r.fmin){
+      lens=allLenses().filter(function(l){return Math.abs(l.fw-r.fmin)<=1&&Math.abs(l.ft-(r.fmax||r.fmin))<=1;})[0]||null;
+      if(!lens){ /* unknown lens: remember it as "Camera lens" from what the camera reports */
+        var fw=Math.round(r.fmin),ft=Math.round(r.fmax||r.fmin),aw=r.amin||0,at=r.amax||aw;
+        lens={id:"camera",name:"Lens on camera "+fw+(ft!==fw?"-"+ft:"")+"mm"+(aw?" f/"+(Math.round(aw*10)/10)+(at&&at!==aw?"-"+(Math.round(at*10)/10):""):""),fw:fw,ft:ft,aw:aw||2.8,at:at||aw||2.8,amin:22,vr:0,mine:1};
+        lsSet("ppg-mylenses",lsGet("ppg-mylenses",[]).filter(function(x){return x.id!=="camera";}).concat([lens]));
+      }
+      lsSet("ppg-lens",lens.id);
+    }
+    lsSet("ppg-focal",focal);
+    info.appendChild(document.createTextNode("✓ From the camera: "+(lens?lens.name+" at ":"")+focal+" mm"+(r.mode?", mode "+r.mode:"")+"."));
+    info.appendChild(again);
+    if(SEND.t&&!SEND.adding)drawSend(SEND.t);
+  };
   function drawSend(t){
-    var rows=$("sd-rows");rows.innerHTML="";SEND.pick={};
+    SEND.t=t;var rows=$("sd-rows");rows.innerHTML="";SEND.pick={};
     var lens=curLens();
     var lensOpts=[{v:"",label:"Any lens",first:!lens}].concat(allLenses().map(function(l){return {v:l.id,label:l.name,first:!!lens&&l.id===lens.id};}));
     lensOpts.push({v:"+",label:"+ Add my lens",first:false});
@@ -1047,7 +1080,8 @@ details.mine{border-color:var(--mark)}
     var focal=0;
     if(lens){
       if(lens.mine){var rm=el("button","linkbtn","Remove this lens");rm.type="button";rm.addEventListener("click",function(){if(confirm("Remove "+lens.name+"?")){lsSet("ppg-mylenses",lsGet("ppg-mylenses",[]).filter(function(x){return x.id!==lens.id;}));lsSet("ppg-lens","");drawSend(t);}});rows.appendChild(rm);}
-      var fo=focalOptions(lens);focal=+lsGet("ppg-focal",lens.fw);if(fo.indexOf(focal)<0)focal=lens.fw;
+      var fo=focalOptions(lens);focal=+lsGet("ppg-focal",lens.fw);
+      if(fo.indexOf(focal)<0){if(focal>=lens.fw&&focal<=lens.ft){fo.push(focal);fo.sort(function(a,b){return a-b;});}else focal=lens.fw;}
       if(fo.length>1)chipRow(rows,"fl","Focal length",fo.map(function(x){return {v:x,label:x+" mm",first:x===focal};}),function(v){lsSet("ppg-focal",v);drawSend(t);});
     }
     var adj=lensAdjust(t,lens,focal,camOptions(t.s[1],"f"),camOptions(t.s[2],"sh"));
@@ -1067,7 +1101,7 @@ details.mine{border-color:var(--mark)}
   function camSend(){
     var p=SEND.pick,res=$("sd-res");
     $("sd-go").disabled=true;res.hidden=false;res.innerHTML="";res.appendChild(el("p",null,"Sending to the camera…"));
-    clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera. Check the phone is on the WU-1a's Wi-Fi."});},30000);
+    clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera. Check the phone is on the camera's Wi-Fi."});},30000);
     window.PPGCamera.send(JSON.stringify({iso:p.iso||0,f:p.ap||0,shutter:p.sh||0,wb:p.wb&&p.wb!=="Keep"?p.wb:""}));
   }
   window.ppgCameraResult=function(r){

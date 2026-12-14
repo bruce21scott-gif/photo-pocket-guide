@@ -85,6 +85,44 @@ public class PtpIpClient implements AutoCloseable {
     private boolean sessionOpen;
     private long sessionOpenedAt;
     public String cameraName = "";
+    /** Property codes the camera says it supports; empty if it didn't say. */
+    public final java.util.Set<Integer> supportedProps = new java.util.HashSet<>();
+
+    public boolean supports(int prop) {
+        return supportedProps.isEmpty() || supportedProps.contains(prop);
+    }
+
+    /** Reads the PTP DeviceInfo dataset: model name and supported properties. */
+    void parseDeviceInfo(byte[] d) {
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); b.getInt(); b.getShort();      // standard version, vendor id, vendor version
+        readPtpString(b);                              // vendor extension description
+        b.getShort();                                  // functional mode
+        skipU16Array(b);                               // operations
+        skipU16Array(b);                               // events
+        int n = b.getInt();                            // device properties
+        for (int i = 0; i < n; i++) supportedProps.add(b.getShort() & 0xFFFF);
+        skipU16Array(b);                               // capture formats
+        skipU16Array(b);                               // image formats
+        readPtpString(b);                              // manufacturer
+        String model = readPtpString(b).trim();
+        if (!model.isEmpty()) cameraName = model;
+    }
+
+    static void skipU16Array(ByteBuffer b) {
+        int n = b.getInt();
+        b.position(b.position() + 2 * n);
+    }
+
+    static String readPtpString(ByteBuffer b) {
+        int n = b.get() & 0xFF;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            char c = b.getChar();
+            if (c != 0) sb.append(c);
+        }
+        return sb.toString();
+    }
 
     public PtpIpClient(SocketFactory factory, String host, int timeoutMs) {
         this.factory = factory == null ? SocketFactory.getDefault() : factory;
@@ -136,10 +174,12 @@ public class PtpIpClient implements AutoCloseable {
         evt.setSoTimeout(0);
         startEventReader();
 
-        // Nikon's app asks for the device info before opening the session.
+        // Nikon's app asks for the device info before opening the session. It also tells us
+        // the model (D7100, D5300, ...) and which settings this body supports.
         try {
-            transaction(OP_GET_DEVICE_INFO, null);
+            parseDeviceInfo(transaction(OP_GET_DEVICE_INFO, null).data);
         } catch (PtpException ignored) {
+        } catch (RuntimeException ignored) { // malformed info: carry on without it
         }
 
         // Use the session id the camera gave us; some Nikons only accept 1.

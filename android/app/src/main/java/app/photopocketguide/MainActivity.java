@@ -160,7 +160,40 @@ public class MainActivity extends Activity {
         return "192.168.1.1";
     }
 
+    /** One camera job at a time: the WU-1a only talks to one connection. */
+    final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    void answer(String fn, String json) {
+        final String js = "window." + fn + "&&window." + fn + "(" + json + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
     class CameraBridge {
+        /** Reads the lens and focal length. Answers via window.ppgCameraLens(info). */
+        @JavascriptInterface
+        public void readLens() {
+            cameraQueue.execute(() -> {
+                String result;
+                try {
+                    Network wifi = wifiNetwork();
+                    if (wifi == null) {
+                        result = "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}";
+                    } else {
+                        result = CameraSettings.readLens(wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
+                    }
+                } catch (Exception e) {
+                    result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
+                }
+                answer("ppgCameraLens", result);
+            });
+        }
+
+        /** Whose copy this is: "bruce" or "greg". */
+        @JavascriptInterface
+        public String edition() {
+            return BuildConfig.EDITION;
+        }
+
         @JavascriptInterface
         public boolean available() {
             return true;
@@ -169,7 +202,7 @@ public class MainActivity extends Activity {
         /** Called by the page with JSON {iso, f, shutter, wb, host}. Answers via window.ppgCameraResult(report). */
         @JavascriptInterface
         public void send(final String json) {
-            new Thread(() -> {
+            cameraQueue.execute(() -> {
                 String result;
                 try {
                     JSONObject o = new JSONObject(json);
@@ -181,7 +214,7 @@ public class MainActivity extends Activity {
                     Network wifi = wifiNetwork();
                     if (wifi == null) {
                         CameraSettings.Report rep = new CameraSettings.Report();
-                        rep.error = "The phone isn't on Wi-Fi. Turn on the WU-1a and join its Wi-Fi network (Nikon_WU…) first.";
+                        rep.error = "The phone isn't on Wi-Fi. Turn on the camera's Wi-Fi (or the WU-1a) and join its network (Nikon_WU…) first.";
                         result = rep.toJson();
                     } else {
                         String host = o.optString("host", "");
@@ -193,9 +226,8 @@ public class MainActivity extends Activity {
                     rep.error = "Something went wrong: " + e;
                     result = rep.toJson();
                 }
-                final String js = "window.ppgCameraResult&&window.ppgCameraResult(" + result + ")";
-                runOnUiThread(() -> web.evaluateJavascript(js, null));
-            }, "send-to-camera").start();
+                answer("ppgCameraResult", result);
+            });
         }
     }
 }

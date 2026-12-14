@@ -21,6 +21,24 @@ android {
         versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Bruce's copy (D7100 cheats, his lenses) and Greg's copy (no Nikon cheats tab, no preset lenses).
+    flavorDimensions "who"
+    productFlavors {
+        bruce {
+            dimension "who"
+            buildConfigField "String", "EDITION", '"bruce"'
+        }
+        greg {
+            dimension "who"
+            applicationIdSuffix ".greg"
+            buildConfigField "String", "EDITION", '"greg"'
+        }
+    }
+
     signingConfigs {
         // Shared, non-secret key so each new APK installs over the last one.
         // Set the PPG_KEYSTORE secret in GitHub to use a private key instead.
