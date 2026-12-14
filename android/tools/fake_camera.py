@@ -8,6 +8,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 MODE = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 U8, U16, U32 = 0x0002, 0x0004, 0x0006
@@ -85,6 +86,10 @@ def main():
     typ, p = recv_packet(evt)
     assert typ == 3 and struct.unpack("<I", p)[0] == 7
     send_packet(evt, 4)
+    # like a Nikon: nothing works until the client probes the event channel
+    typ, _ = recv_packet(evt)
+    assert typ == 13, "client must send a probe request on the event channel"
+    send_packet(evt, 14)
     # keep-alive probe on the event channel; the client must answer it
     send_packet(evt, 13)
     probe = {}
@@ -98,9 +103,15 @@ def main():
         assert typ == 6, typ
         phase, op, tid = struct.unpack("<IHI", p[:10])
         params = struct.unpack("<%dI" % ((len(p) - 10) // 4), p[10:])
-        if op == 0x1002:
+        if op == 0x1001:
+            send_data(cmd, tid, b"\x64\x00")
+            respond(cmd, 0x2001, tid)
+        elif op == 0x1002:
+            assert params[0] in (7, 1), params
+            opened = time.time()
             respond(cmd, 0x2001, tid)
         elif op == 0x1003:
+            assert time.time() - opened >= 0.99, "closed the session too soon"
             respond(cmd, 0x2001, tid)
             break
         elif op == 0x1014:

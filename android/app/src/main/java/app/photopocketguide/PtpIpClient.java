@@ -83,6 +83,7 @@ public class PtpIpClient implements AutoCloseable {
     private Thread eventThread;
     private int tid = 0;
     private boolean sessionOpen;
+    private long sessionOpenedAt;
     public String cameraName = "";
 
     public PtpIpClient(SocketFactory factory, String host, int timeoutMs) {
@@ -123,15 +124,38 @@ public class PtpIpClient implements AutoCloseable {
         writePacket(evtOut, INIT_EVENT_REQUEST, le(4).putInt(conn).array());
         Packet eack = readPacket(evt.getInputStream());
         if (eack.type != INIT_EVENT_ACK) throw new IOException("camera refused the event channel");
+
+        // Nikon bodies stall the session unless a probe goes out on the event channel first
+        // (found by the airnef project; Nikon's own app does the same).
+        writePacket(evtOut, PROBE_REQUEST, new byte[0]);
+        for (int i = 0; i < 4; i++) {
+            Packet pr = readPacket(evt.getInputStream());
+            if (pr.type == PROBE_RESPONSE) break;
+            if (pr.type == PROBE_REQUEST) writePacket(evtOut, PROBE_RESPONSE, new byte[0]);
+        }
         evt.setSoTimeout(0);
         startEventReader();
 
+        // Nikon's app asks for the device info before opening the session.
         try {
-            transaction(OP_OPEN_SESSION, null, 1);
-        } catch (PtpException e) {
-            if (e.code != RC_SESSION_ALREADY_OPEN) throw e;
+            transaction(OP_GET_DEVICE_INFO, null);
+        } catch (PtpException ignored) {
+        }
+
+        // Use the session id the camera gave us; some Nikons only accept 1.
+        int sessionId = conn != 0 ? conn : 1;
+        while (true) {
+            try {
+                transaction(OP_OPEN_SESSION, null, sessionId);
+                break;
+            } catch (PtpException e) {
+                if (e.code == RC_SESSION_ALREADY_OPEN) break;
+                if (sessionId == 1) throw e;
+                sessionId = 1;
+            }
         }
         sessionOpen = true;
+        sessionOpenedAt = System.currentTimeMillis();
     }
 
     /** Drains the event channel and answers keep-alive probes. */
@@ -156,7 +180,10 @@ public class PtpIpClient implements AutoCloseable {
 
     @Override
     public void close() {
-        if (sessionOpen) {
+        if (sessionOpen && !broken) {
+            // Nikon bodies won't accept the next connection if a session ends within 1 s of starting.
+            long wait = 1000 - (System.currentTimeMillis() - sessionOpenedAt);
+            if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
             try { transaction(OP_CLOSE_SESSION, null); } catch (IOException ignored) { }
             sessionOpen = false;
         }
@@ -211,7 +238,23 @@ public class PtpIpClient implements AutoCloseable {
     }
 
     /** Runs one PTP operation. dataOut is sent to the camera if not null; data from the camera is returned. */
+    /** True once the link has timed out or dropped; nothing more is sent after that. */
+    public boolean broken;
+
     synchronized Result transaction(int op, byte[] dataOut, int... params) throws IOException {
+        if (broken) throw new IOException("lost the connection to the camera");
+        try {
+            return doTransaction(op, dataOut, params);
+        } catch (PtpException e) {
+            throw e;
+        } catch (IOException e) {
+            broken = true;
+            throw new IOException(e instanceof java.net.SocketTimeoutException
+                    ? "the camera stopped answering" : "lost the connection to the camera (" + e.getMessage() + ")");
+        }
+    }
+
+    private Result doTransaction(int op, byte[] dataOut, int... params) throws IOException {
         int id = ++tid;
         ByteBuffer req = le(4 + 2 + 4 + 4 * params.length);
         req.putInt(dataOut != null ? 2 : 1).putShort((short) op).putInt(id);

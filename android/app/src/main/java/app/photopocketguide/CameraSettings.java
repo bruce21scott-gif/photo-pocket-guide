@@ -65,7 +65,7 @@ public class CameraSettings {
 
     public static Report send(SocketFactory factory, String host, UUID guid, Request r) {
         Report rep = new Report();
-        try (PtpIpClient cam = new PtpIpClient(factory, host, 6000)) {
+        try (PtpIpClient cam = new PtpIpClient(factory, host, 5000)) {
             try {
                 cam.connect(guid, "Photo Pocket Guide");
             } catch (IOException e) {
@@ -86,6 +86,14 @@ public class CameraSettings {
             boolean canShutter = mode == 0 || mode == 1 || mode == 4 || userMode;
             String dialHint = "turn the mode dial to M";
 
+            send(cam, rep, r, canAperture, canShutter, dialHint);
+            if (cam.broken) rep.error = "The camera stopped answering part way through. Turn the camera off and on, rejoin its Wi-Fi, and try again.";
+        }
+        return rep;
+    }
+
+    static void send(PtpIpClient cam, Report rep, Request r, boolean canAperture, boolean canShutter, String dialHint) {
+        {
             if (r.iso > 0) {
                 setNearest(cam, rep, "ISO", PROP_ISO, r.iso, false, v -> "ISO " + v);
                 // On Nikon, Auto ISO would override the ISO we just set.
@@ -105,7 +113,7 @@ public class CameraSettings {
                 if (canShutter) setNearest(cam, rep, "Shutter", PROP_EXPOSURE_TIME, r.shutterSeconds * 10000, true, v -> fmtShutter(v / 10000.0));
                 else rep.lines.add(new Line("Shutter", "not sent: the camera sets it in " + rep.mode + ", " + dialHint, false));
             }
-            if (r.whiteBalance != null && !r.whiteBalance.isEmpty()) {
+            if (r.whiteBalance != null && !r.whiteBalance.isEmpty() && !cam.broken) {
                 int code = wbCode(r.whiteBalance);
                 try {
                     PtpIpClient.PropDesc d = cam.getPropDesc(PROP_WHITE_BALANCE);
@@ -120,13 +128,13 @@ public class CameraSettings {
                 }
             }
         }
-        return rep;
     }
 
     interface Fmt { String f(long v); }
 
     /** Picks the camera's value closest to the target (on a log scale if asked) and sets it. */
     static void setNearest(PtpIpClient cam, Report rep, String name, int prop, double target, boolean logScale, Fmt fmt) {
+        if (cam.broken) return;
         try {
             PtpIpClient.PropDesc d = cam.getPropDesc(prop);
             if (!d.writable) {

@@ -1072,7 +1072,7 @@ details.mine{border-color:var(--mark)}
   window.ppgCameraResult=function(r){
     clearTimeout(SEND.timer);var res=$("sd-res");if(!res)return;
     $("sd-go").disabled=false;res.innerHTML="";
-    if(r.error){res.appendChild(el("p","no",r.error));return;}
+    if(r.error){res.appendChild(el("p","no",r.error));if(!r.connected)return;}
     res.appendChild(el("p",null,"Connected to "+(r.camera||"the camera")+(r.mode?", mode "+r.mode:"")+"."));
     (r.lines||[]).forEach(function(l){var q=el("p");q.appendChild(el("span",l.ok?"ok":"no",(l.ok?"✓ ":"✗ ")+l.name+": "));q.appendChild(document.createTextNode(l.value));res.appendChild(q);});
   };
