@@ -72,7 +72,9 @@ def prop_desc(code):
 
 
 OBJECTS = {0x10000001: (0x3001, "DCIM"), 0x10000002: (0x3001, "100D7100"), 0x20000015: (0x3801, "DSC_0021.JPG"),
-           0x20000016: (0x3801, "DSC_0022.JPG"), 0x30000001: (0x3001, "101D7100")}
+           0x20000016: (0x3801, "DSC_0022.JPG"), 0x20000017: (0xB101, "DSC_0023.NEF"), 0x20000018: (0x3801, "DSC_0023.JPG"),
+           0x30000001: (0x3001, "101D7100")}
+DATES = {"DSC_0023.NEF": "20261214T181000", "DSC_0023.JPG": "20261214T181000"}
 MODEL = sys.argv[2] if len(sys.argv) > 2 else "D7100"
 
 
@@ -152,7 +154,7 @@ def main():
         elif op == 0x1008:
             fmt, oname = OBJECTS[params[0]]
             info = struct.pack("<IHHIHI", 0x00010001, fmt, 0, 1000, 0x3801, 100) + struct.pack("<5I", 160, 120, 6000, 4000, 24)
-            info += struct.pack("<IHII", 0, 1 if fmt == 0x3001 else 0, 0, 0) + ptp_str(oname) + ptp_str("20261214T170000") + ptp_str("") + ptp_str("")
+            info += struct.pack("<IHII", 0, 1 if fmt == 0x3001 else 0, 0, 0) + ptp_str(oname) + ptp_str(DATES.get(oname, "20261214T170000")) + ptp_str("") + ptp_str("")
             send_data(cmd, tid, info)
             respond(cmd, 0x2001, tid)
         elif op == 0x9201:

@@ -159,6 +159,15 @@ public class CameraSettings {
 
     static final int PROP_NIKON_METER = 0xD1B1;
 
+    /** a is newer than b: later capture date, then a JPEG over a RAW of the same moment, then higher name. */
+    static boolean newer(PtpIpClient.ObjectInfo a, PtpIpClient.ObjectInfo b) {
+        int c = a.captureDate.compareTo(b.captureDate);
+        if (c != 0) return c > 0;
+        boolean aj = a.format == 0x3801, bj = b.format == 0x3801;
+        if (aj != bj) return aj;
+        return a.filename.compareTo(b.filename) > 0;
+    }
+
     /**
      * The light meter (EV, minus = too dark; null if the camera doesn't say) and the settings now on
      * the camera, as JSON {meter, iso, f, shutter, mode}.
@@ -167,7 +176,7 @@ public class CameraSettings {
         if (cam.broken) return "null";
         try {
             String meter = "null";
-            if (cam.supports(PROP_NIKON_METER)) {
+            { // some bodies answer without listing it, so always ask
                 try {
                     long v = cam.getPropDesc(PROP_NIKON_METER).current; // INT8, in 1/12 EV
                     meter = String.format(Locale.ROOT, "%.2f", v / 12.0);
@@ -232,7 +241,7 @@ public class CameraSettings {
 
     public static String latestPhoto(PtpIpClient live, SocketFactory factory, String host, UUID guid) {
         boolean connected = false;
-        String error = "", camera = "", name = "", date = "", jpeg = "";
+        String error = "", camera = "", name = "", date = "", jpeg = "", exposure = "null";
         try (Lease lease = new Lease(live, factory, host, 8000)) {
             PtpIpClient cam = lease.cam;
             try {
@@ -241,10 +250,15 @@ public class CameraSettings {
                 camera = cam.cameraName;
                 List<Integer> handles = cam.objectHandles();
                 java.util.Collections.sort(handles, (x, y) -> Long.compare(y & 0xFFFFFFFFL, x & 0xFFFFFFFFL));
+                // Look at the highest handles and keep the newest by capture date, preferring a JPEG
+                // when RAW+JPEG share the same moment.
                 PtpIpClient.ObjectInfo found = null;
-                for (int i = 0; i < handles.size() && i < 20 && found == null; i++) {
+                int files = 0;
+                for (int i = 0; i < handles.size() && i < 40 && files < 12; i++) {
                     PtpIpClient.ObjectInfo o = cam.objectInfo(handles.get(i));
-                    if (o.format != PtpIpClient.FORMAT_ASSOCIATION) found = o;
+                    if (o.format == PtpIpClient.FORMAT_ASSOCIATION) continue;
+                    files++;
+                    if (found == null || newer(o, found)) found = o;
                 }
                 if (found == null) {
                     error = "There are no photos on the card yet.";
@@ -252,13 +266,14 @@ public class CameraSettings {
                     name = found.filename;
                     date = found.captureDate;
                     jpeg = java.util.Base64.getEncoder().encodeToString(cam.thumbnail(found.handle));
+                    exposure = exposure(cam);
                 }
             } catch (IOException e) {
                 error = (connected ? "Couldn't get the photo: " : "Couldn't reach the camera: ") + e.getMessage();
             }
         }
         return "{\"connected\":" + connected + ",\"camera\":" + Report.q(camera) + ",\"error\":" + Report.q(error)
-                + ",\"name\":" + Report.q(name) + ",\"date\":" + Report.q(date) + ",\"jpeg\":\"" + jpeg + "\"}";
+                + ",\"name\":" + Report.q(name) + ",\"date\":" + Report.q(date) + ",\"exposure\":" + exposure + ",\"jpeg\":\"" + jpeg + "\"}";
     }
 
     /** A property in hundredths (focal length in 0.01 mm, aperture in 0.01 f-stops), or 0 if unsupported. */

@@ -717,7 +717,7 @@ details.mine{border-color:var(--mark)}
    {g:"Night",n:"City, neon, portraits and moving subjects after dark.",t:[
     {t:"City nightscape",ph:"nightscene-1",s:["100 to 200","f/8 to f/11","1/4 s to 8 s"],n:"Manual mode on a tripod. Single-point or manual focus at infinity. White balance 3200 to 4000K."},
     {t:"Neon lights",ph:"bluehour-2",s:["400 to 1600","f/2.8 to f/4","1/60 to 1/125"],n:"Aperture priority. White balance 3200 to 5000K, or auto."},
-    {t:"Night portraits",s:["400 to 1600","f/2.8 to f/4","1/60 to 1/125"],n:"Aperture priority. Single-point focus on the eyes. White balance 3200 to 4500K, or auto."},
+    {t:"Night portraits",s:["800 to 3200","f/1.8 to f/2.8","1/60 to 1/125"],n:"Aperture priority. Single-point focus on the eyes. White balance 3200 to 4500K, or auto."},
     {t:"Moving subjects at night",s:["800 to 3200","f/2.8 to f/5.6","1/250 to 1/1000"],n:"Shutter priority with continuous autofocus. Auto white balance."},
     {t:"Fireworks",ph:"fireworks-1",s:["100","f/11","4 s"],n:"Tripod needed."},
     {t:"Shutter speed at night",kv:[["1/30","Moving cars blur"],["1/60","Slight blur"],["1/125","Good balance"],["1/250","Freezes people and bikes"],["1/500","Freezes cars and sport"],["1/1000","Very fast action"]]},
@@ -1084,6 +1084,13 @@ details.mine{border-color:var(--mark)}
     clearTimeout(SEND.photoTimer);SEND.photoTimer=setTimeout(function(){window.ppgCameraPhoto({error:"No answer from the camera."});},45000);
     window.PPGCamera.latestPhoto();
   }
+  /* How many stops a photo is off, from its average brightness (mid-grey = 0). */
+  function photoEv(im){
+    try{var c=document.createElement("canvas"),w=64,h=Math.max(1,Math.round(64*im.naturalHeight/im.naturalWidth));c.width=w;c.height=h;
+      var g=c.getContext("2d");g.drawImage(im,0,0,w,h);var d=g.getImageData(0,0,w,h).data,sum=0,n=0;
+      for(var i=0;i<d.length;i+=4){var y=(0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2])/255;sum+=y<=0.04045?y/12.92:Math.pow((y+0.055)/1.055,2.4);n++;}
+      var lin=Math.max(sum/n,0.0005);return Math.max(-8,Math.min(5,Math.log(lin/0.18)/Math.LN2));}catch(e){return null;}
+  }
   window.ppgCameraPhoto=function(r){
     clearTimeout(SEND.photoTimer);var v=$("sd-pview");if(!v)return;
     $("sd-photo").disabled=false;$("sd-photo").textContent="Show my last photo again";v.innerHTML="";
@@ -1091,6 +1098,8 @@ details.mine{border-color:var(--mark)}
     var src="data:image/jpeg;base64,"+r.jpeg,im=el("img");im.src=src;im.alt="Newest photo on the camera";
     var d=r.date||"",when=d.length>=13?d.slice(6,8)+"/"+d.slice(4,6)+" "+d.slice(9,11)+":"+d.slice(11,13):"";
     im.addEventListener("click",function(){openViewer(src,r.name||"Last photo");});
+    im.addEventListener("load",function(){var ev=photoEv(im);if(ev==null||!r.exposure)return;
+      var x={meter:ev,iso:r.exposure.iso,f:r.exposure.f,shutter:r.exposure.shutter,est:1};var box=el("div");v.appendChild(box);showExposure(box,x);});
     v.appendChild(im);v.appendChild(el("p",null,(r.name||"")+(when?" · "+when:"")+" · tap to enlarge"));
   };
   /* Live view: frames come from the app a few times a second; the light meter about once a second. */
@@ -1120,11 +1129,11 @@ details.mine{border-color:var(--mark)}
     return {iso:iso,f:f,shutter:sh,left:need,steps:steps};
   }
   function showExposure(box,x){
-    if(x.meter==null){box.appendChild(el("p",null,"This camera doesn't share its light meter."));return;}
+    if(x.meter==null){box.appendChild(el("p",null,"The camera didn't share its light meter. Take a test shot, then tap Show my last photo for a brightness check and a suggested fix."));return;}
     var ev=Math.max(-3,Math.min(3,x.meter)),bar=el("div","meter"),pin=el("i");pin.style.left=((ev+3)/6*100)+"%";bar.appendChild(pin);box.appendChild(bar);
     var lb=el("div","meterlbl");["−3 too dark","0","+3 too bright"].forEach(function(t){lb.appendChild(el("span",null,t));});box.appendChild(lb);
     var word=Math.abs(x.meter)<0.5?"looks right":x.meter<0?"too dark":"too bright";
-    box.appendChild(el("p",null,"Light meter: "+(x.meter>0?"+":"")+(Math.round(x.meter*10)/10)+" EV, "+word+(x.meter<=-3?" (off the scale)":x.meter>=3?" (off the scale)":"")+". Now ISO "+x.iso+", f/"+(Math.round(x.f*10)/10)+", "+camLabel(x.shutter,"sh")+"."));
+    box.appendChild(el("p",null,(x.est?"Your last photo: ":"Light meter: ")+(x.meter>0?"+":"")+(Math.round(x.meter*10)/10)+" EV, "+word+(!x.est&&(x.meter<=-3||x.meter>=3)?" (off the scale)":"")+". Camera now set to ISO "+x.iso+", f/"+(Math.round(x.f*10)/10)+", "+camLabel(x.shutter,"sh")+"."));
     var lens=curLens(),focal=+lsGet("ppg-focal",lens?lens.fw:0),fx=fixExposure(x,lens,focal);
     if(!fx)return;
     var d=el("div","fix");
@@ -1169,8 +1178,13 @@ details.mine{border-color:var(--mark)}
       if(fo.length>1)chipRow(rows,"fl","Focal length",fo.map(function(x){return {v:x,label:x+" mm",first:x===focal};}),function(v){lsSet("ppg-focal",v);drawSend(t);});
     }
     var adj=lensAdjust(t,lens,focal,camOptions(t.s[1],"f"),camOptions(t.s[2],"sh"));
+    /* Night and indoor tiles start at the bright end: highest ISO, widest aperture, slowest shutter. */
+    var dim=/night|low light|indoor|neon|astro|stars|fireworks|candle/i.test(t.t);
+    function brightest(opts,pick){if(!dim||!opts.length)return opts;var b=opts.reduce(pick);return opts.map(function(o){return {v:o.v,label:o.label,first:o===b};});}
+    adj.ap=brightest(adj.ap,function(a,b){return b.v<a.v?b:a;});adj.sh=brightest(adj.sh,function(a,b){return b.v>a.v?b:a;});
+    var isoOpts=brightest(camOptions(t.s[0],"iso"),function(a,b){return b.v>a.v?b:a;});
     adj.notes.forEach(function(n){rows.appendChild(el("p","snote",n));});
-    [["iso","ISO",t.s[0]],["ap","Aperture",t.s[1],"f",adj.ap],["sh","Shutter",t.s[2],"sh",adj.sh],["wb","White balance",null]].forEach(function(r){
+    [["iso","ISO",t.s[0],"iso",isoOpts],["ap","Aperture",t.s[1],"f",adj.ap],["sh","Shutter",t.s[2],"sh",adj.sh],["wb","White balance",null]].forEach(function(r){
       var kind=r[3]||r[0],opts=r[4]||(r[0]==="wb"?CAM.wb.map(function(w,i){return {v:w,label:w==="Keep"?"Keep camera's":w,first:i===0};}):camOptions(r[2],kind));
       if(!opts.length)return;
       rows.appendChild(el("div","srow "+r[0],r[1]+(r[2]?" · "+r[2]:"")));
