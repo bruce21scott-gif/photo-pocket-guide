@@ -955,14 +955,12 @@ details.mine{border-color:var(--mark)}
     return v>=1?(Math.round(v*10)/10)+" s":"1/"+Math.round(1/v);
   }
   var SEND={pick:{}};
-  /* Lenses: built-in Nikon F-mount lenses commonly used on the D7100, plus your own (saved on this phone). */
+  /* Lenses: the D7100 lenses we own, plus any added on the phone. */
   var LENSES=[
-    {id:"18-55",name:"18-55mm f/3.5-5.6 VR",fw:18,ft:55,aw:3.5,at:5.6,amin:22,vr:1},
-    {id:"18-105",name:"18-105mm f/3.5-5.6 VR",fw:18,ft:105,aw:3.5,at:5.6,amin:22,vr:1},
-    {id:"18-140",name:"18-140mm f/3.5-5.6 VR",fw:18,ft:140,aw:3.5,at:5.6,amin:22,vr:1},
-    {id:"35dx",name:"35mm f/1.8 DX",fw:35,ft:35,aw:1.8,at:1.8,amin:22,vr:0},
-    {id:"50",name:"50mm f/1.8",fw:50,ft:50,aw:1.8,at:1.8,amin:16,vr:0},
-    {id:"70-300",name:"70-300mm f/4.5-5.6 VR",fw:70,ft:300,aw:4.5,at:5.6,amin:32,vr:1}
+    {id:"tokina-11-16",name:"Tokina 11-16mm f/2.8",fw:11,ft:16,aw:2.8,at:2.8,amin:22,vr:0},
+    {id:"tamron-18-400",name:"Tamron 18-400mm f/3.5-6.3 VC",fw:18,ft:400,aw:3.5,at:6.3,amin:22,vr:1},
+    {id:"nikon-105-micro",name:"Nikon 105mm f/2.8 Micro VR",fw:105,ft:105,aw:2.8,at:2.8,amin:32,vr:1},
+    {id:"sigma-150-600",name:"Sigma 150-600mm f/5-6.3 OS",fw:150,ft:600,aw:5,at:6.3,amin:22,vr:1}
   ];
   var FSTOPS=[1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22,25,29,32];
   var SH3=[30,25,20,15,13,10,8,6,5,4,3,2.5,2,1.6,1.3,1,.8,.6,1/2,1/2.5,1/3,1/4,1/5,1/6,1/8,1/10,1/13,1/15,1/20,1/25,1/30,1/40,1/50,1/60,1/80,1/100,1/125,1/160,1/200,1/250,1/320,1/400,1/500,1/640,1/800,1/1000,1/1250,1/1600,1/2000,1/2500,1/3200,1/4000,1/5000,1/6400,1/8000];
@@ -978,7 +976,7 @@ details.mine{border-color:var(--mark)}
   /* Slowest safe handheld shutter: 1/(focal x 1.5 crop), two stops slower with VR. */
   function safeShutter(l,f){var s=1/(f*1.5);if(l.vr)s=s*4;var ok=SH3.filter(function(x){return x<=s*1.01;});return ok.length?ok[0]:SH3[SH3.length-1];}
   function focalOptions(l){if(l.fw===l.ft)return [l.fw];
-    var o=[l.fw];[24,35,50,70,85,105,135,200,300].forEach(function(f){if(f>l.fw&&f<l.ft)o.push(f);});o.push(l.ft);return o;}
+    var o=[l.fw];[24,35,50,70,85,105,135,200,300,400,500].forEach(function(f){if(f>l.fw&&f<l.ft)o.push(f);});o.push(l.ft);return o;}
   /* Adjust the tile's options for the chosen lens and focal length. Returns {ap,sh,notes}. */
   function lensAdjust(t,l,f,ap,sh){
     var notes=[];if(!l)return {ap:ap,sh:sh,notes:notes};
