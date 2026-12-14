@@ -1034,7 +1034,7 @@ details.mine{border-color:var(--mark)}
     $("sd-photo").addEventListener("click",camPhoto);
     $("sd-lv").addEventListener("click",liveStart);
     $("sd-lvstop").addEventListener("click",liveStop);
-    $("sd-close").addEventListener("click",liveStop);
+    $("sd-close").addEventListener("click",function(){liveStop();if(window.PPGCamera.disconnect)window.PPGCamera.disconnect();});
     if(!window.PPGCamera.startLiveView)$("sd-lv").hidden=true;
     if(!window.PPGCamera.latestPhoto)$("sd-photo").hidden=true;
     return f;
@@ -1105,7 +1105,11 @@ details.mine{border-color:var(--mark)}
   /* Live view: frames come from the app a few times a second; the light meter about once a second. */
   function liveStart(){$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
   function liveStop(){if(!SEND.live)return;SEND.live=false;window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
-  window.ppgLiveStarted=function(name){if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");};
+  /* Frames are fetched as an image from the app (no big strings through JavaScript); the next one is asked for once the last has loaded. */
+  function livePull(){if(!SEND.live)return;var im=$("sd-lvimg");
+    im.onload=function(){setTimeout(livePull,80);};im.onerror=function(){setTimeout(livePull,400);};
+    im.src="/live/frame.jpg?n="+Date.now();}
+  window.ppgLiveStarted=function(name){if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");livePull();};
   window.ppgLiveFrame=function(b64){var im=$("sd-lvimg");if(im&&SEND.live)im.src="data:image/jpeg;base64,"+b64;};
   window.ppgLiveMeter=function(x){if(!SEND.live||!x)return;var m=$("sd-lvmeter");m.innerHTML="";showExposure(m,x);};
   window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;l.hidden=true;$("sd-lv").hidden=false;

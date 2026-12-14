@@ -65,7 +65,18 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
-                return loader.shouldInterceptRequest(req.getUrl());
+                Uri u = req.getUrl();
+                // Live view frames are served straight from memory, so no big strings go through JavaScript.
+                if (HOST.equals(u.getHost()) && "/live/frame.jpg".equals(u.getPath())) {
+                    byte[] f = latestFrame;
+                    java.util.Map<String, String> h = new java.util.HashMap<>();
+                    h.put("Cache-Control", "no-store");
+                    if (f == null) {
+                        return new WebResourceResponse("image/jpeg", null, 404, "No frame", h, new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                    return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new java.io.ByteArrayInputStream(f));
+                }
+                return loader.shouldInterceptRequest(u);
             }
 
             @Override
@@ -96,6 +107,7 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new CameraBridge(), "PPGCamera");
+        startIdleCheck();
 
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(START);
@@ -160,56 +172,148 @@ public class MainActivity extends Activity {
         return "192.168.1.1";
     }
 
-    /** One camera job at a time: the WU-1a only talks to one connection. */
-    final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
+    // ---------- one shared camera connection ----------
+    //
+    // The WU-1a is slow and only talks to one connection, and Nikon bodies dislike quick
+    // reconnects. So we keep one session open while the Send to camera screen is in use and run
+    // every camera job on one background thread. A watchdog cuts a job that hangs, so the queue
+    // (and the screen) never stays stuck; the next job reconnects.
 
-    /** The open live view connection, if live view is on; other camera jobs borrow it. */
-    volatile PtpIpClient live;
+    final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
+    final java.util.concurrent.ScheduledExecutorService watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    static final long JOB_LIMIT_MS = 20000, IDLE_CLOSE_MS = 60000;
+
+    volatile PtpIpClient link;
+    volatile long lastUse;
     volatile boolean liveStop;
-    volatile boolean frameShowing;
+    volatile byte[] latestFrame;
     Thread liveThread;
+
+    /** The open camera session, connecting if needed. Runs on the camera thread. */
+    PtpIpClient link() throws java.io.IOException {
+        PtpIpClient c = link;
+        if (c != null && !c.broken) return c;
+        dropLink();
+        Network wifi = wifiNetwork();
+        if (wifi == null) throw new java.io.IOException("the phone isn't on the camera's Wi-Fi. Turn on the camera's Wi-Fi (or the WU-1a) and join its network (Nikon_WU…) first");
+        c = new PtpIpClient(wifi.getSocketFactory(), cameraAddress(wifi), 5000);
+        try {
+            c.connect(phoneId(), "Photo Pocket Guide");
+        } catch (java.io.IOException e) {
+            c.abort();
+            throw e;
+        }
+        link = c;
+        return c;
+    }
+
+    void dropLink() {
+        PtpIpClient c = link;
+        link = null;
+        if (c != null) {
+            if (c.broken) c.abort();
+            else c.close();
+        }
+    }
+
+    interface Job { String run(PtpIpClient cam) throws Exception; }
+    interface Fail { String json(String message); }
+
+    /** Runs a camera job on the camera thread with a time limit, then answers the page. */
+    void job(String answerFn, Job job, Fail fail) {
+        cameraQueue.execute(() -> {
+            final PtpIpClient[] used = new PtpIpClient[1];
+            java.util.concurrent.ScheduledFuture<?> guard = watchdog.schedule(() -> {
+                PtpIpClient c = used[0];
+                if (c != null) c.abort(); // unblocks the stuck read
+            }, JOB_LIMIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            String result;
+            try {
+                PtpIpClient cam = link();
+                used[0] = cam;
+                result = job.run(cam);
+                if (cam.broken) dropLink();
+            } catch (Exception e) {
+                dropLink();
+                String m = e.getMessage() == null ? e.toString() : e.getMessage();
+                result = fail.json("Couldn't reach the camera: " + m + ".");
+            } finally {
+                guard.cancel(false);
+                lastUse = System.currentTimeMillis();
+            }
+            answer(answerFn, result);
+        });
+    }
+
+    static String failJson(String message) {
+        return "{\"connected\":false,\"error\":" + CameraSettings.Report.q(message) + "}";
+    }
+
+    void startIdleCheck() {
+        watchdog.scheduleWithFixedDelay(() -> cameraQueue.execute(() -> {
+            boolean liveOn = liveThread != null && liveThread.isAlive();
+            if (link != null && !liveOn && System.currentTimeMillis() - lastUse > IDLE_CLOSE_MS) dropLink();
+        }), 15, 15, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    // ---------- live view ----------
 
     void startLive() {
         if (liveThread != null && liveThread.isAlive()) return;
         liveStop = false;
         liveThread = new Thread(() -> {
             String why = "";
-            Network wifi = wifiNetwork();
-            if (wifi == null) {
-                answer("ppgLiveStopped", CameraSettings.Report.q("The phone isn't on the camera's Wi-Fi."));
-                return;
-            }
-            PtpIpClient cam = new PtpIpClient(wifi.getSocketFactory(), cameraAddress(wifi), 5000);
+            PtpIpClient cam = null;
             try {
-                cam.connect(phoneId(), "Photo Pocket Guide");
-                String no = cam.liveViewProhibited();
-                if (no != null) throw new java.io.IOException("Live view can't start: " + no + ".");
-                cam.startLiveView();
-                live = cam;
+                // Connect and start live view on the camera thread, so it doesn't clash with other jobs.
+                final PtpIpClient[] got = new PtpIpClient[1];
+                final String[] err = new String[1];
+                cameraQueue.submit(() -> {
+                    try {
+                        PtpIpClient c = link();
+                        String no = c.liveViewProhibited();
+                        if (no != null) throw new java.io.IOException("live view can't start: " + no);
+                        c.startLiveView();
+                        got[0] = c;
+                    } catch (Exception e) {
+                        dropLink();
+                        err[0] = e.getMessage() == null ? e.toString() : e.getMessage();
+                    }
+                }).get(JOB_LIMIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (got[0] == null) throw new java.io.IOException(err[0] == null ? "the camera didn't answer" : err[0]);
+                cam = got[0];
                 answer("ppgLiveStarted", CameraSettings.Report.q(cam.cameraName));
                 long lastMeter = 0;
-                while (!liveStop && !cam.broken) {
+                int pause = 150;
+                while (!liveStop && !cam.broken && cam == link) {
+                    long t0 = System.currentTimeMillis();
                     byte[] jpg = cam.liveViewFrame();
-                    if (jpg != null && !frameShowing) {
-                        frameShowing = true;
-                        final String js = "window.ppgLiveFrame&&window.ppgLiveFrame(\"" + android.util.Base64.encodeToString(jpg, android.util.Base64.NO_WRAP) + "\")";
-                        runOnUiThread(() -> web.evaluateJavascript(js, v -> frameShowing = false));
-                    }
+                    long took = System.currentTimeMillis() - t0;
+                    // Back off when frames come slowly, so other jobs still get the camera.
+                    pause = (int) Math.max(150, Math.min(1000, took));
                     long now = System.currentTimeMillis();
-                    if (now - lastMeter > 1000) {
+                    if (jpg != null) latestFrame = jpg; // the page fetches it from /live/frame.jpg
+                    if (now - lastMeter > 3000) {
                         lastMeter = now;
                         answer("ppgLiveMeter", CameraSettings.exposure(cam));
                     }
-                    Thread.sleep(jpg == null ? 60 : 120);
+                    lastUse = now;
+                    Thread.sleep(pause);
                 }
                 if (cam.broken) why = "The camera stopped answering.";
+            } catch (java.util.concurrent.TimeoutException e) {
+                why = "The camera didn't answer.";
             } catch (Exception e) {
-                why = e.getMessage() == null ? e.toString() : e.getMessage();
+                Throwable c = e.getCause() != null ? e.getCause() : e;
+                why = c.getMessage() == null ? c.toString() : c.getMessage();
+                if (!why.isEmpty()) why = "Live view stopped: " + why + ".";
             } finally {
-                live = null;
-                synchronized (cam) { } // let a borrowed job finish its current step
-                if (!cam.broken) cam.endLiveView();
-                cam.close();
+                latestFrame = null;
+                final PtpIpClient c = cam;
+                if (c != null) cameraQueue.execute(() -> {
+                    if (!c.broken) c.endLiveView();
+                    else dropLink();
+                });
             }
             answer("ppgLiveStopped", CameraSettings.Report.q(why));
         }, "live-view");
@@ -224,6 +328,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         stopLive();
+        cameraQueue.execute(this::dropLink);
     }
 
     void answer(String fn, String json) {
@@ -242,40 +347,23 @@ public class MainActivity extends Activity {
             stopLive();
         }
 
+        /** The page closed the Send to camera screen: let go of the camera. */
+        @JavascriptInterface
+        public void disconnect() {
+            stopLive();
+            cameraQueue.execute(MainActivity.this::dropLink);
+        }
+
         /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
         @JavascriptInterface
         public void latestPhoto() {
-            cameraQueue.execute(() -> {
-                String result;
-                try {
-                    Network wifi = wifiNetwork();
-                    result = wifi == null
-                            ? "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}"
-                            : CameraSettings.latestPhoto(live, wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
-                } catch (Exception e) {
-                    result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
-                }
-                answer("ppgCameraPhoto", result);
-            });
+            job("ppgCameraPhoto", cam -> CameraSettings.latestPhoto(cam, null, null, null), MainActivity::failJson);
         }
 
         /** Reads the lens and focal length. Answers via window.ppgCameraLens(info). */
         @JavascriptInterface
         public void readLens() {
-            cameraQueue.execute(() -> {
-                String result;
-                try {
-                    Network wifi = wifiNetwork();
-                    if (wifi == null) {
-                        result = "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}";
-                    } else {
-                        result = CameraSettings.readLens(live, wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
-                    }
-                } catch (Exception e) {
-                    result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
-                }
-                answer("ppgCameraLens", result);
-            });
+            job("ppgCameraLens", cam -> CameraSettings.readLens(cam, null, null, null), MainActivity::failJson);
         }
 
         /** Whose copy this is: "bruce" or "greg". */
@@ -289,34 +377,21 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        /** Called by the page with JSON {iso, f, shutter, wb, host}. Answers via window.ppgCameraResult(report). */
+        /** Called by the page with JSON {iso, f, shutter, wb}. Answers via window.ppgCameraResult(report). */
         @JavascriptInterface
         public void send(final String json) {
-            cameraQueue.execute(() -> {
-                String result;
-                try {
-                    JSONObject o = new JSONObject(json);
-                    CameraSettings.Request r = new CameraSettings.Request();
-                    r.iso = o.optInt("iso", 0);
-                    r.fNumber = o.optDouble("f", 0);
-                    r.shutterSeconds = o.optDouble("shutter", 0);
-                    r.whiteBalance = o.optString("wb", "");
-                    Network wifi = wifiNetwork();
-                    if (wifi == null) {
-                        CameraSettings.Report rep = new CameraSettings.Report();
-                        rep.error = "The phone isn't on Wi-Fi. Turn on the camera's Wi-Fi (or the WU-1a) and join its network (Nikon_WU…) first.";
-                        result = rep.toJson();
-                    } else {
-                        String host = o.optString("host", "");
-                        if (host.isEmpty()) host = cameraAddress(wifi);
-                        result = CameraSettings.send(live, wifi.getSocketFactory(), host, phoneId(), r).toJson();
-                    }
-                } catch (Exception e) {
-                    CameraSettings.Report rep = new CameraSettings.Report();
-                    rep.error = "Something went wrong: " + e;
-                    result = rep.toJson();
-                }
-                answer("ppgCameraResult", result);
+            job("ppgCameraResult", cam -> {
+                JSONObject o = new JSONObject(json);
+                CameraSettings.Request r = new CameraSettings.Request();
+                r.iso = o.optInt("iso", 0);
+                r.fNumber = o.optDouble("f", 0);
+                r.shutterSeconds = o.optDouble("shutter", 0);
+                r.whiteBalance = o.optString("wb", "");
+                return CameraSettings.send(cam, null, null, null, r).toJson();
+            }, m -> {
+                CameraSettings.Report rep = new CameraSettings.Report();
+                rep.error = m;
+                return rep.toJson();
             });
         }
     }

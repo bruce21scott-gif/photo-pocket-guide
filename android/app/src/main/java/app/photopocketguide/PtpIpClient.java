@@ -218,6 +218,13 @@ public class PtpIpClient implements AutoCloseable {
         eventThread.start();
     }
 
+    /** Hard stop from another thread: closes the sockets without talking to the camera. */
+    public void abort() {
+        broken = true;
+        try { if (evt != null) evt.close(); } catch (IOException ignored) { }
+        try { if (cmd != null) cmd.close(); } catch (IOException ignored) { }
+    }
+
     @Override
     public void close() {
         if (sessionOpen && !broken) {
