@@ -163,12 +163,85 @@ public class MainActivity extends Activity {
     /** One camera job at a time: the WU-1a only talks to one connection. */
     final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /** The open live view connection, if live view is on; other camera jobs borrow it. */
+    volatile PtpIpClient live;
+    volatile boolean liveStop;
+    volatile boolean frameShowing;
+    Thread liveThread;
+
+    void startLive() {
+        if (liveThread != null && liveThread.isAlive()) return;
+        liveStop = false;
+        liveThread = new Thread(() -> {
+            String why = "";
+            Network wifi = wifiNetwork();
+            if (wifi == null) {
+                answer("ppgLiveStopped", CameraSettings.Report.q("The phone isn't on the camera's Wi-Fi."));
+                return;
+            }
+            PtpIpClient cam = new PtpIpClient(wifi.getSocketFactory(), cameraAddress(wifi), 5000);
+            try {
+                cam.connect(phoneId(), "Photo Pocket Guide");
+                String no = cam.liveViewProhibited();
+                if (no != null) throw new java.io.IOException("Live view can't start: " + no + ".");
+                cam.startLiveView();
+                live = cam;
+                answer("ppgLiveStarted", CameraSettings.Report.q(cam.cameraName));
+                long lastMeter = 0;
+                while (!liveStop && !cam.broken) {
+                    byte[] jpg = cam.liveViewFrame();
+                    if (jpg != null && !frameShowing) {
+                        frameShowing = true;
+                        final String js = "window.ppgLiveFrame&&window.ppgLiveFrame(\"" + android.util.Base64.encodeToString(jpg, android.util.Base64.NO_WRAP) + "\")";
+                        runOnUiThread(() -> web.evaluateJavascript(js, v -> frameShowing = false));
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastMeter > 1000) {
+                        lastMeter = now;
+                        answer("ppgLiveMeter", CameraSettings.exposure(cam));
+                    }
+                    Thread.sleep(jpg == null ? 60 : 120);
+                }
+                if (cam.broken) why = "The camera stopped answering.";
+            } catch (Exception e) {
+                why = e.getMessage() == null ? e.toString() : e.getMessage();
+            } finally {
+                live = null;
+                synchronized (cam) { } // let a borrowed job finish its current step
+                if (!cam.broken) cam.endLiveView();
+                cam.close();
+            }
+            answer("ppgLiveStopped", CameraSettings.Report.q(why));
+        }, "live-view");
+        liveThread.start();
+    }
+
+    void stopLive() {
+        liveStop = true;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopLive();
+    }
+
     void answer(String fn, String json) {
         final String js = "window." + fn + "&&window." + fn + "(" + json + ")";
         runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
     class CameraBridge {
+        @JavascriptInterface
+        public void startLiveView() {
+            startLive();
+        }
+
+        @JavascriptInterface
+        public void stopLiveView() {
+            stopLive();
+        }
+
         /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
         @JavascriptInterface
         public void latestPhoto() {
@@ -178,7 +251,7 @@ public class MainActivity extends Activity {
                     Network wifi = wifiNetwork();
                     result = wifi == null
                             ? "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}"
-                            : CameraSettings.latestPhoto(wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
+                            : CameraSettings.latestPhoto(live, wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
                 } catch (Exception e) {
                     result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
                 }
@@ -196,7 +269,7 @@ public class MainActivity extends Activity {
                     if (wifi == null) {
                         result = "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}";
                     } else {
-                        result = CameraSettings.readLens(wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
+                        result = CameraSettings.readLens(live, wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
                     }
                 } catch (Exception e) {
                     result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
@@ -236,7 +309,7 @@ public class MainActivity extends Activity {
                     } else {
                         String host = o.optString("host", "");
                         if (host.isEmpty()) host = cameraAddress(wifi);
-                        result = CameraSettings.send(wifi.getSocketFactory(), host, phoneId(), r).toJson();
+                        result = CameraSettings.send(live, wifi.getSocketFactory(), host, phoneId(), r).toJson();
                     }
                 } catch (Exception e) {
                     CameraSettings.Report rep = new CameraSettings.Report();

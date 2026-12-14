@@ -36,6 +36,8 @@ public class CameraSettings {
         public boolean connected;
         public String camera = "", mode = "", error = "";
         public final List<Line> lines = new ArrayList<>();
+        /** The camera's light meter and current settings after sending, as JSON, or "null". */
+        public String exposure = "null";
 
         public String toJson() {
             StringBuilder sb = new StringBuilder("{\"connected\":").append(connected)
@@ -49,7 +51,7 @@ public class CameraSettings {
                 sb.append("{\"name\":").append(q(l.name)).append(",\"value\":").append(q(l.value))
                         .append(",\"ok\":").append(l.ok).append('}');
             }
-            return sb.append("]}").toString();
+            return sb.append("],\"exposure\":").append(exposure).append('}').toString();
         }
 
         static String q(String s) {
@@ -63,11 +65,32 @@ public class CameraSettings {
         }
     }
 
+    /** Uses an open connection (live view) if there is one, otherwise connects just for this job. */
+    static class Lease implements AutoCloseable {
+        final PtpIpClient cam;
+        final boolean owned;
+        Lease(PtpIpClient live, SocketFactory factory, String host, int timeoutMs) {
+            owned = live == null;
+            cam = owned ? new PtpIpClient(factory, host, timeoutMs) : live;
+        }
+        void connect(UUID guid) throws IOException {
+            if (owned) cam.connect(guid, "Photo Pocket Guide");
+        }
+        @Override public void close() {
+            if (owned) cam.close();
+        }
+    }
+
     public static Report send(SocketFactory factory, String host, UUID guid, Request r) {
+        return send(null, factory, host, guid, r);
+    }
+
+    public static Report send(PtpIpClient live, SocketFactory factory, String host, UUID guid, Request r) {
         Report rep = new Report();
-        try (PtpIpClient cam = new PtpIpClient(factory, host, 5000)) {
+        try (Lease lease = new Lease(live, factory, host, 5000)) {
+            PtpIpClient cam = lease.cam;
             try {
-                cam.connect(guid, "Photo Pocket Guide");
+                lease.connect(guid);
             } catch (IOException e) {
                 rep.error = "Couldn't reach the camera: " + e.getMessage();
                 return rep;
@@ -87,6 +110,10 @@ public class CameraSettings {
             String dialHint = "turn the mode dial to M";
 
             send(cam, rep, r, canAperture, canShutter, dialHint);
+            if (!cam.broken) {
+                try { Thread.sleep(400); } catch (InterruptedException ignored) { } // let the meter settle
+                rep.exposure = exposure(cam);
+            }
             if (cam.broken) rep.error = "The camera stopped answering part way through. Turn the camera off and on, rejoin its Wi-Fi, and try again.";
         }
         return rep;
@@ -130,6 +157,34 @@ public class CameraSettings {
         }
     }
 
+    static final int PROP_NIKON_METER = 0xD1B1;
+
+    /**
+     * The light meter (EV, minus = too dark; null if the camera doesn't say) and the settings now on
+     * the camera, as JSON {meter, iso, f, shutter, mode}.
+     */
+    public static String exposure(PtpIpClient cam) {
+        if (cam.broken) return "null";
+        try {
+            String meter = "null";
+            if (cam.supports(PROP_NIKON_METER)) {
+                try {
+                    long v = cam.getPropDesc(PROP_NIKON_METER).current; // INT8, in 1/12 EV
+                    meter = String.format(Locale.ROOT, "%.2f", v / 12.0);
+                } catch (PtpIpClient.PtpException ignored) { }
+            }
+            long iso = cam.getPropDesc(PROP_ISO).current;
+            long f = cam.getPropDesc(PROP_F_NUMBER).current;
+            long t = cam.getPropDesc(PROP_EXPOSURE_TIME).current;
+            int mode = 0;
+            try { mode = (int) cam.getPropDesc(PROP_EXPOSURE_PROGRAM).current; } catch (PtpIpClient.PtpException ignored) { }
+            return String.format(Locale.ROOT, "{\"meter\":%s,\"iso\":%d,\"f\":%.2f,\"shutter\":%s,\"mode\":%s}",
+                    meter, iso, f / 100.0, t >= 0x7FFFFFFFL ? "0" : String.format(Locale.ROOT, "%.6f", t / 10000.0), Report.q(modeName(mode)));
+        } catch (IOException e) {
+            return "null";
+        }
+    }
+
     static final int PROP_FOCAL_LENGTH = 0x5008, PROP_NIKON_FOCAL_MIN = 0xD0E3, PROP_NIKON_FOCAL_MAX = 0xD0E4,
             PROP_NIKON_AP_AT_MIN = 0xD0E5, PROP_NIKON_AP_AT_MAX = 0xD0E6;
 
@@ -138,12 +193,17 @@ public class CameraSettings {
      * Returns JSON {connected, error, mode, focal, fmin, fmax, amin, amax}; 0 means unknown.
      */
     public static String readLens(SocketFactory factory, String host, UUID guid) {
+        return readLens(null, factory, host, guid);
+    }
+
+    public static String readLens(PtpIpClient live, SocketFactory factory, String host, UUID guid) {
         boolean connected = false;
         String error = "", mode = "", camera = "";
         double focal = 0, fmin = 0, fmax = 0, amin = 0, amax = 0;
-        try (PtpIpClient cam = new PtpIpClient(factory, host, 5000)) {
+        try (Lease lease = new Lease(live, factory, host, 5000)) {
+            PtpIpClient cam = lease.cam;
             try {
-                cam.connect(guid, "Photo Pocket Guide");
+                lease.connect(guid);
                 connected = true;
                 camera = cam.cameraName;
                 try { mode = modeName((int) cam.getPropDesc(PROP_EXPOSURE_PROGRAM).current); } catch (PtpIpClient.PtpException ignored) { }
@@ -167,11 +227,16 @@ public class CameraSettings {
      * Returns JSON {connected, error, camera, name, date, jpeg (base64)}.
      */
     public static String latestPhoto(SocketFactory factory, String host, UUID guid) {
+        return latestPhoto(null, factory, host, guid);
+    }
+
+    public static String latestPhoto(PtpIpClient live, SocketFactory factory, String host, UUID guid) {
         boolean connected = false;
         String error = "", camera = "", name = "", date = "", jpeg = "";
-        try (PtpIpClient cam = new PtpIpClient(factory, host, 8000)) {
+        try (Lease lease = new Lease(live, factory, host, 8000)) {
+            PtpIpClient cam = lease.cam;
             try {
-                cam.connect(guid, "Photo Pocket Guide");
+                lease.connect(guid);
                 connected = true;
                 camera = cam.cameraName;
                 List<Integer> handles = cam.objectHandles();

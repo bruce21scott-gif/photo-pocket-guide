@@ -189,6 +189,18 @@ footer a{color:var(--accent)}
 .sender .sphoto:disabled{opacity:.6}
 .sender .pview{margin-top:10px}
 #viewer{z-index:30}
+.sender .lvbtn{display:block;width:100%;margin:0 0 8px;font:600 17px var(--body);padding:11px;border-radius:8px;border:2px solid var(--c-w);background:var(--surface);color:var(--c-w);cursor:pointer}
+.sender .live{position:sticky;top:0;z-index:2;background:var(--bg);padding:0 0 8px;margin:0 0 6px}
+.sender .live img{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:#000;border-radius:8px}
+.sender .live .lvbar{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px}
+.sender .live .lvbar span{flex:1}
+.sender .live .lvbar button{font:600 14px var(--body);padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.meter{position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#2b4a8a,#8fa4c8 40%,#5bb55b 50%,#e8c06a 60%,#d9822b);margin:6px 0 2px}
+.meter i{position:absolute;top:-3px;width:4px;height:20px;margin-left:-2px;background:var(--ink);border-radius:2px}
+.meterlbl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.fix{margin-top:8px;padding:10px;border-radius:8px;border:1px solid var(--c-f);background:var(--surface)}
+.fix p{margin:0 0 6px}
+.fix button{width:100%;font:600 16px var(--body);padding:10px;border-radius:8px;border:0;background:var(--c-f);color:#fff;cursor:pointer}
 .sender .pview img{display:block;width:100%;height:auto;border-radius:8px;cursor:zoom-in}
 .sender .pview p{margin:6px 0 0;color:var(--muted);font-size:14px}
 .addmine{display:flex;align-items:center;justify-content:center;min-height:64px;font:600 16px var(--body);color:var(--accent);background:transparent;border:2px dashed var(--line);border-radius:10px;cursor:pointer;padding:12px}
@@ -1013,12 +1025,17 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
+      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" id="sd-lvstop">Stop</button></div><div id="sd-lvmeter"></div></div>'+
       '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
       '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
     document.body.appendChild(f);
     $("sd-close").addEventListener("click",function(){f.hidden=true;});
     $("sd-go").addEventListener("click",camSend);
     $("sd-photo").addEventListener("click",camPhoto);
+    $("sd-lv").addEventListener("click",liveStart);
+    $("sd-lvstop").addEventListener("click",liveStop);
+    $("sd-close").addEventListener("click",liveStop);
+    if(!window.PPGCamera.startLiveView)$("sd-lv").hidden=true;
     if(!window.PPGCamera.latestPhoto)$("sd-photo").hidden=true;
     return f;
   }
@@ -1076,6 +1093,47 @@ details.mine{border-color:var(--mark)}
     im.addEventListener("click",function(){openViewer(src,r.name||"Last photo");});
     v.appendChild(im);v.appendChild(el("p",null,(r.name||"")+(when?" · "+when:"")+" · tap to enlarge"));
   };
+  /* Live view: frames come from the app a few times a second; the light meter about once a second. */
+  function liveStart(){$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
+  function liveStop(){if(!SEND.live)return;SEND.live=false;window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
+  window.ppgLiveStarted=function(name){if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");};
+  window.ppgLiveFrame=function(b64){var im=$("sd-lvimg");if(im&&SEND.live)im.src="data:image/jpeg;base64,"+b64;};
+  window.ppgLiveMeter=function(x){if(!SEND.live||!x)return;var m=$("sd-lvmeter");m.innerHTML="";showExposure(m,x);};
+  window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;l.hidden=true;$("sd-lv").hidden=false;
+    if(why){var res=$("sd-res");res.hidden=false;res.innerHTML="";res.appendChild(el("p","no",why));}};
+  /* Light meter and a suggested fix. ev<0 means too dark. */
+  var ISO3=[100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400];
+  function fixExposure(x,lens,focal){
+    var need=-x.meter,iso=x.iso,f=x.f,sh=x.shutter,steps=[];
+    if(!(sh>0)||Math.abs(need)<0.5)return null;
+    var maxAp=lens?lensMaxAp(lens,focal):1.8,minAp=lens?Math.min(lens.amin,16):16,safe=lens&&focal?safeShutter(lens,focal):1/60;
+    function log2(v){return Math.log(v)/Math.LN2;}
+    if(need>0){
+      var s1=Math.min(need,Math.max(0,log2(3200/iso)));if(s1>0.1){iso=nearest(ISO3,iso*Math.pow(2,s1));need-=log2(iso/x.iso);if(iso!==x.iso)steps.push("ISO up");}
+      var s2=Math.min(need,Math.max(0,log2(Math.max(safe,sh)/sh)));if(s2>0.1){sh=nearest(SH3,sh*Math.pow(2,s2));need-=log2(sh/x.shutter);if(Math.abs(sh/x.shutter-1)>0.05)steps.push("slower shutter");}
+      var s3=Math.min(need,Math.max(0,2*log2(f/maxAp)));if(s3>0.1){f=nearest(FSTOPS.filter(function(v){return v>=maxAp-0.05;}),f/Math.pow(2,s3/2));need-=2*log2(x.f/f);if(Math.abs(f/x.f-1)>0.03)steps.push("wider aperture");}
+    }else{
+      var d1=Math.min(-need,Math.max(0,log2(iso/100)));if(d1>0.1){iso=nearest(ISO3,iso/Math.pow(2,d1));need+=log2(x.iso/iso);if(iso!==x.iso)steps.push("ISO down");}
+      var d2=Math.min(-need,Math.max(0,log2(sh*4000)));if(d2>0.1){sh=nearest(SH3,sh/Math.pow(2,d2));need+=log2(x.shutter/sh);if(Math.abs(sh/x.shutter-1)>0.05)steps.push("faster shutter");}
+      var d3=Math.min(-need,Math.max(0,2*log2(minAp/f)));if(d3>0.1){f=nearest(FSTOPS.filter(function(v){return v<=minAp+0.05;}),f*Math.pow(2,d3/2));need+=2*log2(f/x.f);if(Math.abs(f/x.f-1)>0.03)steps.push("smaller aperture");}
+    }
+    return {iso:iso,f:f,shutter:sh,left:need,steps:steps};
+  }
+  function showExposure(box,x){
+    if(x.meter==null){box.appendChild(el("p",null,"This camera doesn't share its light meter."));return;}
+    var ev=Math.max(-3,Math.min(3,x.meter)),bar=el("div","meter"),pin=el("i");pin.style.left=((ev+3)/6*100)+"%";bar.appendChild(pin);box.appendChild(bar);
+    var lb=el("div","meterlbl");["−3 too dark","0","+3 too bright"].forEach(function(t){lb.appendChild(el("span",null,t));});box.appendChild(lb);
+    var word=Math.abs(x.meter)<0.5?"looks right":x.meter<0?"too dark":"too bright";
+    box.appendChild(el("p",null,"Light meter: "+(x.meter>0?"+":"")+(Math.round(x.meter*10)/10)+" EV, "+word+(x.meter<=-3?" (off the scale)":x.meter>=3?" (off the scale)":"")+". Now ISO "+x.iso+", f/"+(Math.round(x.f*10)/10)+", "+camLabel(x.shutter,"sh")+"."));
+    var lens=curLens(),focal=+lsGet("ppg-focal",lens?lens.fw:0),fx=fixExposure(x,lens,focal);
+    if(!fx)return;
+    var d=el("div","fix");
+    if(!fx.steps.length){d.appendChild(el("p",null,x.meter<0?"Nothing left to open up within safe limits. Use a tripod and a slower shutter, or flash.":"Already at the limits. Fit an ND filter."));box.appendChild(d);return;}
+    d.appendChild(el("p",null,"Try ISO "+fx.iso+", f/"+(Math.round(fx.f*10)/10)+", "+camLabel(fx.shutter,"sh")+" ("+fx.steps.join(", ")+")."+(Math.abs(fx.left)>=0.5?(x.meter<0?" Still about "+Math.round(fx.left*10)/10+" stops short: use a tripod or flash.":" Still too bright: fit an ND filter."):"")));
+    var b=el("button",null,"Send corrected");b.type="button";
+    b.addEventListener("click",function(){camSendValues({iso:fx.iso,f:fx.f,shutter:fx.shutter,wb:""});});
+    d.appendChild(b);box.appendChild(d);
+  }
   window.ppgCameraLens=function(r){
     clearTimeout(SEND.lensTimer);var info=$("sd-lensinfo");if(!info||$("sender").hidden)return;
     info.innerHTML="";
@@ -1130,12 +1188,19 @@ details.mine{border-color:var(--mark)}
     clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera. Check the phone is on the camera's Wi-Fi."});},30000);
     window.PPGCamera.send(JSON.stringify({iso:p.iso||0,f:p.ap||0,shutter:p.sh||0,wb:p.wb&&p.wb!=="Keep"?p.wb:""}));
   }
+  function camSendValues(v){
+    var res=$("sd-res");$("sd-go").disabled=true;res.hidden=false;res.innerHTML="";res.appendChild(el("p",null,"Sending to the camera…"));
+    clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera."});},30000);
+    window.PPGCamera.send(JSON.stringify(v));
+    if(!SEND.live)res.scrollIntoView({block:"nearest"});
+  }
   window.ppgCameraResult=function(r){
     clearTimeout(SEND.timer);var res=$("sd-res");if(!res)return;
     $("sd-go").disabled=false;res.innerHTML="";
     if(r.error){res.appendChild(el("p","no",r.error));if(!r.connected)return;}
     res.appendChild(el("p",null,"Connected to "+(r.camera||"the camera")+(r.mode?", mode "+r.mode:"")+"."));
     (r.lines||[]).forEach(function(l){var q=el("p");q.appendChild(el("span",l.ok?"ok":"no",(l.ok?"✓ ":"✗ ")+l.name+": "));q.appendChild(document.createTextNode(l.value));res.appendChild(q);});
+    if(r.exposure&&!SEND.live)showExposure(res,r.exposure);
   };
   function buildEditor(){
     var cats=Object.keys(CATS).map(function(k){return '<option value="'+k+'">'+CATS[k]+'</option>';}).join("");

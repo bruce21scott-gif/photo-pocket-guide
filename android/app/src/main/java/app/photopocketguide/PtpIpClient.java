@@ -270,6 +270,79 @@ public class PtpIpClient implements AutoCloseable {
         }
     }
 
+    // ---------- live view (Nikon) ----------
+
+    static final int OP_NIKON_DEVICE_READY = 0x90C8, OP_NIKON_START_LIVE_VIEW = 0x9201,
+            OP_NIKON_END_LIVE_VIEW = 0x9202, OP_NIKON_GET_LIVE_VIEW_IMG = 0x9203,
+            RC_NIKON_NOT_LIVE_VIEW = 0xA00B, PROP_NIKON_LV_PROHIBIT = 0xD1A4;
+
+    /** Why the camera won't start live view, or null if it can. */
+    public String liveViewProhibited() throws IOException {
+        if (!supports(PROP_NIKON_LV_PROHIBIT)) return null;
+        long c;
+        try {
+            c = getPropDesc(PROP_NIKON_LV_PROHIBIT).current;
+        } catch (PtpException e) {
+            return null;
+        }
+        if (c == 0) return null;
+        if ((c & (1L << 31)) != 0) return "turn the mode dial to P, S, A or M";
+        if ((c & (1 << 8)) != 0) return "the battery is too low";
+        if ((c & (1 << 17)) != 0) return "the camera is too hot";
+        if ((c & (1 << 5)) != 0) return "set the lens aperture ring to its smallest aperture (orange mark)";
+        if ((c & (1 << 15)) != 0) return "the camera is still taking a photo";
+        if ((c & (1 << 21)) != 0) return "the shutter is set to Bulb";
+        if ((c & ((1 << 20) | (1 << 19) | (1 << 18) | (1 << 14))) != 0) return "check the memory card";
+        if ((c & (1 << 4)) != 0) return "let go of the shutter button";
+        if ((c & (1 << 24)) != 0) return null; // lens retracting: try anyway
+        return String.format("camera says no (code 0x%08X)", c);
+    }
+
+    /** Waits until the camera stops saying "busy" (up to about 2 s). */
+    void waitReady() throws IOException {
+        for (int i = 0; i < 40; i++) {
+            try {
+                transaction(OP_NIKON_DEVICE_READY, null);
+                return;
+            } catch (PtpException e) {
+                if (e.code != RC_DEVICE_BUSY) return;
+            }
+            try { Thread.sleep(50); } catch (InterruptedException ie) { throw new IOException(ie); }
+        }
+    }
+
+    public void startLiveView() throws IOException {
+        try {
+            transaction(OP_NIKON_START_LIVE_VIEW, null);
+        } catch (PtpException e) {
+            if (e.code != RC_DEVICE_BUSY) throw e;
+        }
+        waitReady();
+    }
+
+    public void endLiveView() {
+        try { transaction(OP_NIKON_END_LIVE_VIEW, null); } catch (IOException ignored) { }
+    }
+
+    /** One live view frame as JPEG, or null if the camera wasn't ready this time. */
+    public byte[] liveViewFrame() throws IOException {
+        byte[] d;
+        try {
+            d = transaction(OP_NIKON_GET_LIVE_VIEW_IMG, null).data;
+        } catch (PtpException e) {
+            if (e.code == RC_DEVICE_BUSY) return null;
+            if (e.code == RC_NIKON_NOT_LIVE_VIEW) { // the camera dropped out of live view: restart it
+                startLiveView();
+                return null;
+            }
+            throw e;
+        }
+        for (int i = 0; i + 1 < d.length && i < 4096; i++) { // skip Nikon's header to the JPEG start
+            if ((d[i] & 0xFF) == 0xFF && (d[i + 1] & 0xFF) == 0xD8) return java.util.Arrays.copyOfRange(d, i, d.length);
+        }
+        return null;
+    }
+
     // ---------- photos on the card ----------
 
     static final int OP_GET_STORAGE_IDS = 0x1004, OP_GET_OBJECT_HANDLES = 0x1007, OP_GET_OBJECT_INFO = 0x1008,

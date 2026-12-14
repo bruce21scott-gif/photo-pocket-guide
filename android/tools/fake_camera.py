@@ -12,7 +12,7 @@ import time
 
 MODE = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 U8, U16, U32 = 0x0002, 0x0004, 0x0006
-FMT = {U8: "<B", U16: "<H", U32: "<I"}
+FMT = {0x0001: "<b", U8: "<B", U16: "<H", U32: "<I"}
 
 ISO = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400]
 FNUM = [180, 200, 220, 250, 280, 320, 350, 400, 450, 500, 560, 630, 710, 800, 900, 1000, 1100, 1300, 1400, 1600, 1800, 2000, 2200]
@@ -29,12 +29,15 @@ props = {
     0xD054: [U8, 1, True, None],
     # lens: Tamron 18-400 at 135 mm
     0x5008: [U32, 13500, False, None],
+    0xD1B1: [0x0001, -30, False, None],  # light meter, INT8 in 1/12 EV: -2.5 EV
+    0xD1A4: [U32, 0, False, None],      # live view prohibit condition
     0xD0E3: [U32, 1800, False, None],
     0xD0E4: [U32, 40000, False, None],
     0xD0E5: [U16, 350, False, None],
     0xD0E6: [U16, 630, False, None],
 }
 log = []
+live = {}
 busy_once = {"done": False}
 
 
@@ -151,6 +154,22 @@ def main():
             info = struct.pack("<IHHIHI", 0x00010001, fmt, 0, 1000, 0x3801, 100) + struct.pack("<5I", 160, 120, 6000, 4000, 24)
             info += struct.pack("<IHII", 0, 1 if fmt == 0x3001 else 0, 0, 0) + ptp_str(oname) + ptp_str("20261214T170000") + ptp_str("") + ptp_str("")
             send_data(cmd, tid, info)
+            respond(cmd, 0x2001, tid)
+        elif op == 0x9201:
+            live["on"] = True
+            respond(cmd, 0x2019, tid)  # busy at first, like a real body
+        elif op == 0x90C8:
+            respond(cmd, 0x2001, tid)
+        elif op == 0x9203:
+            if not live.get("on"):
+                respond(cmd, 0xA00B, tid)
+                continue
+            live["frames"] = live.get("frames", 0) + 1
+            send_data(cmd, tid, b"\x00" * 384 + b"\xff\xd8FRAME%d\xff\xd9" % live["frames"])
+            respond(cmd, 0x2001, tid)
+        elif op == 0x9202:
+            live["on"] = False
+            log.append({"live_frames": live.get("frames", 0)})
             respond(cmd, 0x2001, tid)
         elif op == 0x90C4:
             send_data(cmd, tid, b"\xff\xd8LARGE-" + OBJECTS[params[0]][1].encode() + b"\xff\xd9")
