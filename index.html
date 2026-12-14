@@ -673,6 +673,7 @@ details.mine{border-color:var(--mark)}
       [["ISO",t[1]],["Aperture",t[2]],["Shutter",t[3]]].forEach(function(r){dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,r[1]));});
       d.appendChild(dl);
       if(t[4])d.appendChild(el("p",null,t[4]));
+      if(window.PPGCamera){var cb=el("button","sendcam","Send to camera");cb.type="button";cb.addEventListener("click",function(){openSend({t:t[0],s:[t[1],t[2],t[3]]});});d.appendChild(cb);}
       box.appendChild(d);
     });
   }
