@@ -162,6 +162,40 @@ public class CameraSettings {
                 connected, Report.q(camera), Report.q(error), Report.q(mode), focal, fmin, fmax, amin, amax);
     }
 
+    /**
+     * Fetches the preview of the newest photo on the card.
+     * Returns JSON {connected, error, camera, name, date, jpeg (base64)}.
+     */
+    public static String latestPhoto(SocketFactory factory, String host, UUID guid) {
+        boolean connected = false;
+        String error = "", camera = "", name = "", date = "", jpeg = "";
+        try (PtpIpClient cam = new PtpIpClient(factory, host, 8000)) {
+            try {
+                cam.connect(guid, "Photo Pocket Guide");
+                connected = true;
+                camera = cam.cameraName;
+                List<Integer> handles = cam.objectHandles();
+                java.util.Collections.sort(handles, (x, y) -> Long.compare(y & 0xFFFFFFFFL, x & 0xFFFFFFFFL));
+                PtpIpClient.ObjectInfo found = null;
+                for (int i = 0; i < handles.size() && i < 20 && found == null; i++) {
+                    PtpIpClient.ObjectInfo o = cam.objectInfo(handles.get(i));
+                    if (o.format != PtpIpClient.FORMAT_ASSOCIATION) found = o;
+                }
+                if (found == null) {
+                    error = "There are no photos on the card yet.";
+                } else {
+                    name = found.filename;
+                    date = found.captureDate;
+                    jpeg = java.util.Base64.getEncoder().encodeToString(cam.thumbnail(found.handle));
+                }
+            } catch (IOException e) {
+                error = (connected ? "Couldn't get the photo: " : "Couldn't reach the camera: ") + e.getMessage();
+            }
+        }
+        return "{\"connected\":" + connected + ",\"camera\":" + Report.q(camera) + ",\"error\":" + Report.q(error)
+                + ",\"name\":" + Report.q(name) + ",\"date\":" + Report.q(date) + ",\"jpeg\":\"" + jpeg + "\"}";
+    }
+
     /** A property in hundredths (focal length in 0.01 mm, aperture in 0.01 f-stops), or 0 if unsupported. */
     static double readHundredths(PtpIpClient cam, int prop) throws IOException {
         if (!cam.supports(prop)) return 0;

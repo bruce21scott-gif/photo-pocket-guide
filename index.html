@@ -185,6 +185,12 @@ footer a{color:var(--accent)}
 .sender .linkbtn{margin:6px 0 0}
 .sender .lensinfo{margin:0 0 6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:15px}
 .sender .lensinfo .linkbtn{margin:0 0 0 8px}
+.sender .sphoto{display:block;width:100%;margin-top:10px;font:600 17px var(--body);padding:12px;border-radius:8px;border:2px solid var(--c-k);background:var(--surface);color:var(--c-k);cursor:pointer}
+.sender .sphoto:disabled{opacity:.6}
+.sender .pview{margin-top:10px}
+#viewer{z-index:30}
+.sender .pview img{display:block;width:100%;height:auto;border-radius:8px;cursor:zoom-in}
+.sender .pview p{margin:6px 0 0;color:var(--muted);font-size:14px}
 .addmine{display:flex;align-items:center;justify-content:center;min-height:64px;font:600 16px var(--body);color:var(--accent);background:transparent;border:2px dashed var(--line);border-radius:10px;cursor:pointer;padding:12px}
 #view-guides>.addmine,#view-cards>.addmine{width:100%;margin-top:10px}
 .tile.mine{border-color:var(--mark)}
@@ -1006,10 +1012,13 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div></div>';
+      '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
+      '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
     document.body.appendChild(f);
     $("sd-close").addEventListener("click",function(){f.hidden=true;});
     $("sd-go").addEventListener("click",camSend);
+    $("sd-photo").addEventListener("click",camPhoto);
+    if(!window.PPGCamera.latestPhoto)$("sd-photo").hidden=true;
     return f;
   }
   function chipRow(rows,cls,title,opts,onPick){
@@ -1050,6 +1059,22 @@ details.mine{border-color:var(--mark)}
     clearTimeout(SEND.lensTimer);SEND.lensTimer=setTimeout(function(){window.ppgCameraLens({error:"No answer from the camera."});},25000);
     window.PPGCamera.readLens();
   }
+  /* The camera can't play back while the phone is connected, so show the newest photo here instead. */
+  function camPhoto(){
+    var v=$("sd-pview");v.hidden=false;v.innerHTML="";v.appendChild(el("p",null,"Getting the newest photo from the camera…"));
+    $("sd-photo").disabled=true;
+    clearTimeout(SEND.photoTimer);SEND.photoTimer=setTimeout(function(){window.ppgCameraPhoto({error:"No answer from the camera."});},45000);
+    window.PPGCamera.latestPhoto();
+  }
+  window.ppgCameraPhoto=function(r){
+    clearTimeout(SEND.photoTimer);var v=$("sd-pview");if(!v)return;
+    $("sd-photo").disabled=false;$("sd-photo").textContent="Show my last photo again";v.innerHTML="";
+    if(r.error||!r.jpeg){v.appendChild(el("p","no",r.error||"The camera sent no preview."));return;}
+    var src="data:image/jpeg;base64,"+r.jpeg,im=el("img");im.src=src;im.alt="Newest photo on the camera";
+    var d=r.date||"",when=d.length>=13?d.slice(6,8)+"/"+d.slice(4,6)+" "+d.slice(9,11)+":"+d.slice(11,13):"";
+    im.addEventListener("click",function(){openViewer(src,r.name||"Last photo");});
+    v.appendChild(im);v.appendChild(el("p",null,(r.name||"")+(when?" · "+when:"")+" · tap to enlarge"));
+  };
   window.ppgCameraLens=function(r){
     clearTimeout(SEND.lensTimer);var info=$("sd-lensinfo");if(!info||$("sender").hidden)return;
     info.innerHTML="";

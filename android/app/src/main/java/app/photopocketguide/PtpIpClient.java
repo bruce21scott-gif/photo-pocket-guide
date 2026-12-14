@@ -270,6 +270,56 @@ public class PtpIpClient implements AutoCloseable {
         }
     }
 
+    // ---------- photos on the card ----------
+
+    static final int OP_GET_STORAGE_IDS = 0x1004, OP_GET_OBJECT_HANDLES = 0x1007, OP_GET_OBJECT_INFO = 0x1008,
+            OP_GET_THUMB = 0x100A, OP_NIKON_GET_LARGE_THUMB = 0x90C4, FORMAT_ASSOCIATION = 0x3001;
+
+    /** What we need from an ObjectInfo dataset. */
+    public static class ObjectInfo {
+        public int handle, format;
+        public String filename = "", captureDate = "";
+    }
+
+    public List<Integer> objectHandles() throws IOException {
+        List<Integer> all = new ArrayList<>();
+        for (int storage : u32List(transaction(OP_GET_STORAGE_IDS, null).data)) {
+            if ((storage & 0xFFFF) == 0) continue; // empty card slot
+            all.addAll(u32List(transaction(OP_GET_OBJECT_HANDLES, null, storage, 0, 0).data));
+        }
+        return all;
+    }
+
+    public ObjectInfo objectInfo(int handle) throws IOException {
+        ByteBuffer b = ByteBuffer.wrap(transaction(OP_GET_OBJECT_INFO, null, handle).data).order(ByteOrder.LITTLE_ENDIAN);
+        ObjectInfo o = new ObjectInfo();
+        o.handle = handle;
+        b.getInt();                                   // storage
+        o.format = b.getShort() & 0xFFFF;
+        b.position(b.position() + 2 + 4 + 2 + 4 + 4 * 5 + 4 + 2 + 4 + 4); // up to the filename
+        o.filename = readPtpString(b);
+        o.captureDate = readPtpString(b);
+        return o;
+    }
+
+    /** The preview JPEG for a photo: Nikon's large thumbnail if the camera has it, else the small one. */
+    public byte[] thumbnail(int handle) throws IOException {
+        try {
+            byte[] big = transaction(OP_NIKON_GET_LARGE_THUMB, null, handle).data;
+            if (big.length > 0) return big;
+        } catch (PtpException ignored) {
+        }
+        return transaction(OP_GET_THUMB, null, handle).data;
+    }
+
+    static List<Integer> u32List(byte[] d) {
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        int n = b.getInt();
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) out.add(b.getInt());
+        return out;
+    }
+
     // ---------- transactions ----------
 
     static class Result {

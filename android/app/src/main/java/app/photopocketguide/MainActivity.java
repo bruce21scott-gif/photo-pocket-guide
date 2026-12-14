@@ -169,6 +169,23 @@ public class MainActivity extends Activity {
     }
 
     class CameraBridge {
+        /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
+        @JavascriptInterface
+        public void latestPhoto() {
+            cameraQueue.execute(() -> {
+                String result;
+                try {
+                    Network wifi = wifiNetwork();
+                    result = wifi == null
+                            ? "{\"connected\":false,\"error\":\"The phone isn't on the camera's Wi-Fi.\"}"
+                            : CameraSettings.latestPhoto(wifi.getSocketFactory(), cameraAddress(wifi), phoneId());
+                } catch (Exception e) {
+                    result = "{\"connected\":false,\"error\":" + CameraSettings.Report.q("Something went wrong: " + e) + "}";
+                }
+                answer("ppgCameraPhoto", result);
+            });
+        }
+
         /** Reads the lens and focal length. Answers via window.ppgCameraLens(info). */
         @JavascriptInterface
         public void readLens() {
