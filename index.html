@@ -150,6 +150,7 @@ dd{margin:2px 0 0;color:var(--ink)}
 .tile h3{font:600 19px var(--body);margin:0 0 8px}
 .tile p{margin:8px 0 0;font-size:15px;color:var(--muted)}
 .tile ul{margin:0;padding-left:20px}
+.tile a.tlink{display:inline-block;margin-top:10px;padding:8px 14px;border-radius:10px;background:var(--accent,#e8590c);color:#fff;font-weight:700;text-decoration:none}
 .tile li{margin-bottom:5px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-variant-numeric:tabular-nums}
 .kv dt{margin:0;font-weight:400;font-size:14px;color:var(--muted);align-self:center}
@@ -785,6 +786,7 @@ details.mine{border-color:var(--mark)}
     if(t.l){var ul=el("ul");t.l.forEach(function(x){ul.appendChild(el("li",null,x));});d.appendChild(ul);}
     if(t.tb){var sc=el("div","scroll"),tb=el("table");t.tb.forEach(function(r,i){var tr=el("tr");r.forEach(function(c){tr.appendChild(el(i?"td":"th",null,c));});tb.appendChild(tr);});sc.appendChild(tb);d.appendChild(sc);}
     if(t.n)d.appendChild(el("p",null,t.n));
+    if(t.href){var a=el("a","tlink",t.hl||"Open");a.href=t.href;a.target="_blank";a.rel="noopener";d.appendChild(a);}
     return d;
   }
   function buildGroups(){
@@ -839,12 +841,29 @@ details.mine{border-color:var(--mark)}
   }
   /* Greg's D5300 cheats: written for this app (no third-party sheets). */
   var NIKON_D5300=[
-   {g:"Controls",n:"Where things are on the D5300.",t:[
-    {t:"Set aperture in M",l:["Turn the command dial for shutter speed.","Hold the +/− button (behind the shutter button) and turn the command dial for aperture.","In A mode the dial sets aperture; in S mode it sets shutter speed."]},
-    {t:"The i button",l:["Press i to change settings on the rear screen: ISO, white balance, focus, metering, image quality.","Use the multi selector to pick, OK to change."]},
-    {t:"Live view and movies",l:["Flick the LV lever to see through the rear screen.","The red button on top starts and stops a movie (in live view)."]},
-    {t:"Fn button",l:["The small button on the front, by the lens.","Choose what it does in Setup menu > Buttons > Assign Fn button. ISO is a good choice."]},
-    {t:"Release mode",l:["Press the release mode button (the one marked with stacked frames and a timer) for single, continuous (up to 5 frames a second), quiet, self-timer and remote."]}
+   {g:"Buttons on top",n:"Every control on the top plate, left to right.",t:[
+    {t:"Mode dial",kv:[["AUTO","Camera does it all"],["P","Camera picks shutter and aperture; you set the rest"],["S","You pick shutter speed"],["A","You pick aperture"],["M","You pick both (use with this app)"],["SCENE / EFFECTS","Preset looks; little control"]],n:"It turns freely both ways, so check it hasn't moved in the bag."},
+    {t:"LV lever",l:["The springy lever by the mode dial.","Flick it once for live view on the rear screen, again to go back to the viewfinder."]},
+    {t:"Power and shutter",l:["The on/off switch is the collar round the shutter button.","Half-press to focus and meter, press fully to shoot."]},
+    {t:"+/− button",l:["Just behind the shutter button.","Hold it and turn the command dial for exposure compensation (brighter or darker).","In M mode, hold it and turn the dial to change aperture."]},
+    {t:"Red movie button",l:["Behind the +/− button.","Only works in live view: press to start and stop filming."]},
+    {t:"info button",l:["Turns the shooting info on the rear screen on and off.","In live view, press it to cycle the screen layouts (grid, level, clean)."]}
+   ]},
+   {g:"Buttons on the back",n:"Around the screen and viewfinder.",t:[
+    {t:"MENU and i",kv:[["MENU","Left of the viewfinder: all the menus"],["i","Right of the viewfinder: quick settings on the screen (ISO, WB, focus, quality)"]]},
+    {t:"AE-L/AF-L",l:["Next to the command dial, under your thumb.","Holds exposure and/or focus while you recompose.","Can be set to AF-ON (back-button focus): Setup menu > Buttons > Assign AE-L/AF-L button."]},
+    {t:"Command dial",l:["The one dial, at the top right of the back.","Changes shutter in S and M, aperture in A, and moves through menus and photos."]},
+    {t:"Multi selector and OK",l:["The round 4-way pad.","Moves the focus point in single-point AF; press OK to jump the point back to the centre.","Moves through menus and photos."]},
+    {t:"Playback, zoom, delete",kv:[["▶","Show your photos"],["+ / −","Zoom in and out in playback and live view (− is also the ? help)"],["🗑","Delete the photo on screen (press twice)"]]},
+    {t:"Flip-out screen",l:["Hinged on the left: swing it out and turn it for low or high angles and selfies.","Close it facing in to protect it in the bag."]}
+   ]},
+   {g:"Front and sides",n:"Buttons you feel for while looking through the viewfinder.",t:[
+    {t:"Flash button",l:["Left of the flash: press to pop the flash up.","Hold it and turn the command dial to make the flash weaker or stronger."]},
+    {t:"Fn button",l:["Below the flash button: the one button you can choose a job for.","Hold it and turn the command dial to change that setting.","Set it in Setup menu > Buttons > Assign Fn button. ISO is a good choice."]},
+    {t:"Release mode button",kv:[["S","One photo per press"],["CL / CH","Continuous low / high (up to 5 a second)"],["Q","Quiet shutter"],["Self-timer","Delay before the shot"],["Remote","ML-L3 infrared remote"]],n:"Below the lens release, on the left side of the body."},
+    {t:"Lens release",l:["Press and turn the lens to take it off. Line up the white dots to fit one."]},
+    {t:"Sides",l:["Left flap: microphone, cable release, USB, HDMI.","Right side (grip): SD card slot (SD, SDHC, SDXC).","Small lamp on the front: AF assist light; turn it off in the Custom menu for wildlife."]},
+    {t:"Full button guide",n:"Close-up photos of every button are in DPReview's D5300 review.",href:"https://www.dpreview.com/reviews/7658950376/nikon-d5300/",hl:"Open the DPReview review"}
    ]},
    {g:"Wi-Fi and this app",n:"Connect the phone to send settings, see live view and take photos.",t:[
     {t:"Connect",l:["Setup menu > Wi-Fi > Network connection > Enable.","On the phone, join the Nikon_WU2… Wi-Fi network. If Android says no internet, tap stay connected.","Turn the mode dial to M, open a Settings tile and tap Send to camera."]},
