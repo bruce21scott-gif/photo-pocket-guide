@@ -837,11 +837,35 @@ details.mine{border-color:var(--mark)}
     [].forEach.call(document.querySelectorAll("#view-nikon .tiles"),function(g){var any=g.querySelector(".tile:not([hidden])");g.hidden=!any;var note=g.previousElementSibling,head=note&&note.previousElementSibling;if(note)note.hidden=!any;if(head)head.hidden=!any;});
     $("nempty").hidden=shown>0;
   }
-  /* The Android app tells the page whose copy it is. Greg's copy (D5300) has no Nikon cheats tab and has his own lens. */
+  /* Greg's D5300 cheats: written for this app (no third-party sheets). */
+  var NIKON_D5300=[
+   {g:"Controls",n:"Where things are on the D5300.",t:[
+    {t:"Set aperture in M",l:["Turn the command dial for shutter speed.","Hold the +/− button (behind the shutter button) and turn the command dial for aperture.","In A mode the dial sets aperture; in S mode it sets shutter speed."]},
+    {t:"The i button",l:["Press i to change settings on the rear screen: ISO, white balance, focus, metering, image quality.","Use the multi selector to pick, OK to change."]},
+    {t:"Live view and movies",l:["Flick the LV lever to see through the rear screen.","The red button on top starts and stops a movie (in live view)."]},
+    {t:"Fn button",l:["The small button on the front, by the lens.","Choose what it does in Setup menu > Buttons > Assign Fn button. ISO is a good choice."]},
+    {t:"Release mode",l:["Press the release mode button (the one marked with stacked frames and a timer) for single, continuous (up to 5 frames a second), quiet, self-timer and remote."]}
+   ]},
+   {g:"Wi-Fi and this app",n:"Connect the phone to send settings, see live view and take photos.",t:[
+    {t:"Connect",l:["Setup menu > Wi-Fi > Network connection > Enable.","On the phone, join the Nikon_WU2… Wi-Fi network. If Android says no internet, tap stay connected.","Turn the mode dial to M, open a Settings tile and tap Send to camera."]},
+    {t:"Keep the link alive",l:["The camera drops Wi-Fi when it goes to sleep. Setup menu > Auto off timers > Custom, and make standby longer.","Wi-Fi uses the battery fast: switch it off when you're done.","Only one app at a time: close Nikon's own apps first."]}
+   ]},
+   {g:"Key numbers",n:"What the D5300 can do.",t:[
+    {t:"Limits",kv:[["ISO","100 to 12800"],["Shutter","30 s to 1/4000"],["Flash sync","1/200"],["Burst","5 per second"],["Sensor","24 MP DX (1.5x crop)"]]},
+    {t:"Focus modes",kv:[["AF-S","Still subjects"],["AF-C","Moving subjects"],["AF-A","Camera chooses"],["MF","Manual focus"]],n:"Set on the i screen, or in the viewfinder via the i button."},
+    {t:"Focus areas",kv:[["Single point","Still subjects"],["Dynamic 9/21/39","Moving people and animals"],["3D tracking","Erratic movement"],["Auto area","Camera chooses"]]},
+    {t:"Auto ISO",l:["Shooting menu > ISO sensitivity settings > Auto ISO sensitivity control.","Set a maximum (3200 is a safe limit) and a minimum shutter speed.","Turn it off when you want the app's ISO to stick."]}
+   ]},
+   {g:"Greg's Tamron 18-200",n:"Tips for the Tamron 18-200mm f/3.5-6.3.",t:[
+    {t:"Using it well",l:["Widest aperture: f/3.5 at 18mm, about f/5.6 by 100mm and f/6.3 at 200mm.","No stabiliser: handheld, use at least 1/(focal length x 1.5), e.g. 1/300 at 200mm.","Switch the lens to AF for autofocus; MF for manual.","Lock the zoom when walking so it doesn't slide out.","Sharpest a stop or two down from wide open: f/8 is a safe bet."]}
+   ]}
+  ];
+  /* The Android app tells the page whose copy it is. Greg's copy (D5300) has his own cheats and lens. */
   var EDITION=window.PPGCamera&&window.PPGCamera.edition?String(window.PPGCamera.edition()):"";
-  if(EDITION==="greg"){$("tab-nikon").hidden=true;var hs=document.querySelector("header .sub");if(hs)hs.textContent="72 tips cards, settings tiles and 12 quick guides. Add your own anywhere with +.";}
-  var VIEWS=EDITION==="greg"?["cards","tiles","guides"]:["cards","tiles","guides","nikon"];
-  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",nikon:"Search, e.g. autofocus, Sigma, kids"};
+  if(EDITION==="greg"){NIKON=NIKON_D5300;NKIMG={};$("tab-nikon").textContent="D5300 Cheats";$("nempty").textContent="No D5300 tiles match that search.";
+    var hs=document.querySelector("header .sub");if(hs)hs.textContent="72 tips cards, settings tiles, 12 quick guides and your Nikon D5300 cheats. Add your own anywhere with +.";}
+  var VIEWS=["cards","tiles","guides","nikon"];
+  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",nikon:EDITION==="greg"?"Search, e.g. Wi-Fi, aperture, Tamron":"Search, e.g. autofocus, Sigma, kids"};
   function fromHash(){var h=location.hash.replace("#","");return VIEWS.indexOf(h)>=0?h:"cards";}
   function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else filterGuides();}
   function show(view){
