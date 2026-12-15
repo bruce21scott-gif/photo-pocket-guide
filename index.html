@@ -80,7 +80,8 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
 h1{font-family:var(--display);font-weight:700;font-size:30px;line-height:1;margin:0;letter-spacing:.01em;text-transform:uppercase}
 .sub{color:var(--muted);font-size:14px;margin:4px 0 10px}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-@media (max-width:430px){.tabs{grid-template-columns:repeat(2,1fr)}}
+.tabs{grid-template-columns:repeat(5,1fr)}
+@media (max-width:640px){.tabs{grid-template-columns:repeat(6,1fr)}.tabs .tab{grid-column:span 2}.tabs .tab:nth-child(n+4){grid-column:span 3}}
 .tab{font:600 16px var(--body);padding:10px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .search{display:block;width:100%;margin-top:10px;font:400 17px var(--body);padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
@@ -245,6 +246,7 @@ details.mine{border-color:var(--mark)}
       <button class="tab" id="tab-cards" role="tab" aria-selected="true" aria-controls="view-cards">Cards</button>
       <button class="tab" id="tab-tiles" role="tab" aria-selected="false" aria-controls="view-tiles">Settings</button>
       <button class="tab" id="tab-guides" role="tab" aria-selected="false" aria-controls="view-guides">Guides</button>
+      <button class="tab" id="tab-sheets" role="tab" aria-selected="false" aria-controls="view-sheets">Cheat sheets</button>
       <button class="tab" id="tab-nikon" role="tab" aria-selected="false" aria-controls="view-nikon">Nikon Cheats</button>
     </div>
     <input class="search" id="q" type="search" placeholder="Search, e.g. portrait, macro, flash" autocomplete="off" aria-label="Search">
@@ -558,6 +560,12 @@ details.mine{border-color:var(--mark)}
         </dl>
       </div>
     </details>
+  </section>
+  <section id="view-sheets" role="tabpanel" aria-labelledby="tab-sheets" hidden>
+    <p class="empty" id="sempty" hidden>No cheat sheets match that search.</p>
+    <h2 class="grp">Cheat sheets</h2>
+    <p class="grpnote">Free cheat sheets by theCamera.School (thecamera.school). Tap a sheet to open it full size and zoom in.</p>
+    <div class="tiles" id="sheets-grid"></div>
   </section>
   <section id="view-nikon" role="tabpanel" aria-labelledby="tab-nikon" hidden>
     <p class="empty" id="nempty" hidden>No Nikon tiles match that search.</p>
@@ -875,20 +883,21 @@ details.mine{border-color:var(--mark)}
     {t:"Fn and one-dial",img:"sheet7"},
     {t:"Exercise: tap waterfall",img:"sheet8"},
     {t:"Exercise: self-timer",img:"sheet9"}
-   ]},
-   {g:"Camera settings cheat sheet",n:"Starting settings for any camera.",t:[
-    {t:"Camera settings cheat sheet",img:"settings",wide:true,n:"theCamera.School. Free to print, copy and share for teaching with this line on it. Not for resale."}
    ]}
   ];
-  var D53SHEETS={sheet1:"d5300/sheet1.jpg",sheet2:"d5300/sheet2.jpg",sheet3:"d5300/sheet3.jpg",sheet4:"d5300/sheet4.jpg",sheet5:"d5300/sheet5.jpg",sheet6:"d5300/sheet6.jpg",sheet7:"d5300/sheet7.jpg",sheet8:"d5300/sheet8.jpg",sheet9:"d5300/sheet9.jpg",settings:"d5300/settings.jpg"};
+  var D53SHEETS={sheet1:"d5300/sheet1.jpg",sheet2:"d5300/sheet2.jpg",sheet3:"d5300/sheet3.jpg",sheet4:"d5300/sheet4.jpg",sheet5:"d5300/sheet5.jpg",sheet6:"d5300/sheet6.jpg",sheet7:"d5300/sheet7.jpg",sheet8:"d5300/sheet8.jpg",sheet9:"d5300/sheet9.jpg"};
   /* The Android app tells the page whose copy it is. Greg's copy (D5300) has his own cheats and lens. */
   var EDITION=window.PPGCamera&&window.PPGCamera.edition?String(window.PPGCamera.edition()):"";
   if(EDITION==="greg"){NIKON=NIKON_D5300;NKIMG={};Object.keys(D53SHEETS).forEach(function(k){NKIMG[k]=D53SHEETS[k];});$("tab-nikon").textContent="D5300 Cheats";$("nempty").textContent="No D5300 tiles match that search.";
     var hs=document.querySelector("header .sub");if(hs)hs.textContent="72 tips cards, settings tiles, 12 quick guides and your Nikon D5300 cheats. Add your own anywhere with +.";}
-  var VIEWS=["cards","tiles","guides","nikon"];
-  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",nikon:EDITION==="greg"?"Search, e.g. autofocus, Fn, self-timer":"Search, e.g. autofocus, Sigma, kids"};
+  /* theCamera.School cheat sheets: files in sheets/ (bundled in the Android app). */
+  var CSHEETS=[["triangle","Exposure triangle","exposure aperture shutter iso"],["aperture","Aperture","f-number depth of field"],["shutter","Shutter speed","motion freeze blur"],["iso","ISO","grain sensitivity"],["settings","Camera settings","scenes white balance focus mode dial handheld"]];
+  (function(){var g=$("sheets-grid");CSHEETS.forEach(function(c){NKIMG["cs_"+c[0]]="sheets/"+c[0]+".jpg";var t=tileFrom({t:c[1]+" cheat sheet",img:"cs_"+c[0],n:"theCamera.School"});t.dataset.words=c[2];g.appendChild(t);});})();
+  function filterSheets(){var term=state.q.trim().toLowerCase(),shown=0;[].forEach.call(document.querySelectorAll("#sheets-grid .tile"),function(t){var ok=!term||(t.textContent+" "+(t.dataset.words||"")).toLowerCase().indexOf(term)>=0;t.hidden=!ok;if(ok)shown++;});$("sempty").hidden=shown>0;}
+  var VIEWS=["cards","tiles","guides","sheets","nikon"];
+  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",sheets:"Search, e.g. aperture, ISO, shutter",nikon:EDITION==="greg"?"Search, e.g. autofocus, Fn, self-timer":"Search, e.g. autofocus, Sigma, kids"};
   function fromHash(){var h=location.hash.replace("#","");return VIEWS.indexOf(h)>=0?h:"cards";}
-  function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else filterGuides();}
+  function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else if(state.view==="sheets")filterSheets();else filterGuides();}
   function show(view){
     state.view=VIEWS.indexOf(view)>=0?view:"cards";
     VIEWS.forEach(function(v){

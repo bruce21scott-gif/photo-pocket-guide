@@ -6,6 +6,7 @@ plugins {
 def webAssets = layout.buildDirectory.dir("generated/webassets")
 def copyWebApp = tasks.register("copyWebApp", Copy) {
     from(rootProject.file("../index.html"))
+    from(rootProject.file("../sheets")) { into("sheets") }
     into(webAssets)
 }
 

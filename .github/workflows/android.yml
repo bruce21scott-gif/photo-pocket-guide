@@ -2,7 +2,7 @@ name: Android app
 
 on:
   push:
-    paths: ["android/**", "index.html", ".github/workflows/android.yml"]
+    paths: ["android/**", "index.html", "sheets/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
