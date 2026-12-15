@@ -1207,8 +1207,18 @@ details.mine{border-color:var(--mark)}
     v.appendChild(im);v.appendChild(el("p",null,(r.name||"")+(when?" · "+when:"")+" · tap to enlarge"));
   };
   /* Live view: frames come from the app a few times a second; the light meter about once a second. */
-  function liveStart(){$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
-  function liveStop(){if(!SEND.live)return;SEND.live=false;window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
+  /* In live view the settings become sliders, starting from the current picks, so you can fine-tune while you watch. */
+  function liveSliders(on){
+    if(on&&SEND.t&&!SEND.t.free){
+      SEND.orig=SEND.t;SEND.free={iso:SEND.pick.iso,ap:SEND.pick.ap,sh:SEND.pick.sh};SEND.freeSynced=true;
+      $("sender").classList.add("free");$("sd-live").after($("sd-rows"));
+      drawSend({t:SEND.orig.t,s:["100 to 6400","f/1.4 to f/22","30 s to 1/4000"],free:true});
+    }else if(!on&&SEND.orig){
+      var t=SEND.orig;SEND.orig=null;$("sender").classList.remove("free");$("sd-go").before($("sd-rows"));drawSend(t);
+    }
+  }
+  function liveStart(){liveSliders(true);$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
+  function liveStop(){if(!SEND.live)return;SEND.live=false;liveSliders(false);window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
   /* Frames are fetched as an image from the app (no big strings through JavaScript); the next one is asked for once the last has loaded. */
   function livePull(){if(!SEND.live)return;var im=$("sd-lvimg");
     im.onload=function(){setTimeout(livePull,80);};im.onerror=function(){setTimeout(livePull,400);};
@@ -1218,7 +1228,7 @@ details.mine{border-color:var(--mark)}
   window.ppgLiveMeter=function(x){if(!SEND.live||!x)return;
     if(Date.now()<(SEND.meterHold||0))return;
     if(SEND.t&&SEND.t.free&&!SEND.freeSynced&&x.iso){SEND.freeSynced=true;SEND.free={iso:x.iso,ap:x.f,sh:x.shutter};drawSend(SEND.t);}var m=$("sd-lvmeter");m.innerHTML="";showExposure(m,x);};
-  window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;l.hidden=true;$("sd-lv").hidden=false;
+  window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;liveSliders(false);l.hidden=true;$("sd-lv").hidden=false;
     if(why){var res=$("sd-res");res.hidden=false;res.innerHTML="";res.appendChild(el("p","no",why));}};
   /* Light meter and a suggested fix. ev<0 means too dark. */
   var ISO3=[100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400];
