@@ -197,7 +197,7 @@ public class MainActivity extends Activity {
 
     volatile PtpIpClient link;
     volatile long lastUse;
-    volatile boolean liveStop;
+    volatile boolean liveStop, livePause;
     volatile byte[] latestFrame;
     Thread liveThread;
 
@@ -246,7 +246,8 @@ public class MainActivity extends Activity {
                 result = job.run(cam);
                 if (cam.broken) dropLink();
             } catch (Exception e) {
-                dropLink();
+                // Only a lost connection closes the session; a "no" from the camera keeps it (and live view) going.
+                if (used[0] == null || used[0].broken) dropLink();
                 String m = e.getMessage() == null ? e.toString() : e.getMessage();
                 result = fail.json("Couldn't reach the camera: " + m + ".");
             } finally {
@@ -298,6 +299,7 @@ public class MainActivity extends Activity {
                 long lastMeter = 0;
                 int pause = 150;
                 while (!liveStop && !cam.broken && cam == link) {
+                    if (livePause) { lastUse = System.currentTimeMillis(); Thread.sleep(100); continue; } // a photo is being taken
                     long t0 = System.currentTimeMillis();
                     byte[] jpg = cam.liveViewFrame();
                     long took = System.currentTimeMillis() - t0;
@@ -370,7 +372,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void capture() {
             job("ppgCameraShot", cam -> {
-                String why = cam.capture();
+                boolean live = liveThread != null && liveThread.isAlive() && !liveStop;
+                String why;
+                if (!live) why = cam.capture();
+                else {
+                    livePause = true; // hold the live frames while the shutter fires
+                    try {
+                        Thread.sleep(250);
+                        why = cam.capture(); // Nikon can shoot straight from live view
+                        if (why != null && !cam.broken) {
+                            // Some bodies won't: leave live view, shoot, then go back into it.
+                            cam.endLiveView();
+                            cam.waitReady();
+                            String again = cam.capture();
+                            if (again == null || again.contains("focus")) why = again;
+                            try { cam.startLiveView(); } catch (java.io.IOException ignored) { }
+                        }
+                        cam.waitReady();
+                    } finally {
+                        livePause = false;
+                    }
+                }
                 return why == null ? "{\"connected\":true,\"ok\":true}"
                         : "{\"connected\":true,\"ok\":false,\"error\":" + CameraSettings.Report.q("No photo: " + why + ".") + "}";
             }, MainActivity::failJson);

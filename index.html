@@ -1084,7 +1084,7 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><div id="sd-lvmeter"></div></div>'+
+      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div id="sd-lvmeter"></div></div>'+
       '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
       '<button type="button" class="shoot" id="sd-shoot"><i></i>Take photo</button><p class="shotmsg" id="sd-shotmsg" hidden></p>'+
       '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
@@ -1154,18 +1154,19 @@ details.mine{border-color:var(--mark)}
       var lin=Math.max(sum/n,0.0005);return Math.max(-8,Math.min(5,Math.log(lin/0.18)/Math.LN2));}catch(e){return null;}
   }
   /* Remote shutter: the camera focuses and shoots to its card, then the photo is shown here. */
+  function shotMsg(t){["sd-shotmsg","sd-lvshotmsg"].forEach(function(id){var m=$(id);if(m){m.hidden=false;m.textContent=t;}});}
   function camShoot(){
     if(SEND.shooting)return;SEND.shooting=true;
-    $("sd-shoot").disabled=true;$("sd-lvshoot").disabled=true;var m=$("sd-shotmsg");m.hidden=false;m.textContent="Taking the photo…";
+    $("sd-shoot").disabled=true;$("sd-lvshoot").disabled=true;shotMsg("Taking the photo…");
     clearTimeout(SEND.shotTimer);SEND.shotTimer=setTimeout(function(){window.ppgCameraShot({error:"No answer from the camera."});},30000);
     window.PPGCamera.capture();
   }
   window.ppgCameraShot=function(r){
     clearTimeout(SEND.shotTimer);SEND.shooting=false;if(!$("sd-shoot"))return;
-    $("sd-shoot").disabled=false;$("sd-lvshoot").disabled=false;var m=$("sd-shotmsg");m.hidden=false;
-    if(!r.ok){m.textContent=r.error||"The camera didn't take the photo.";return;}
-    m.textContent="✓ Photo taken. Loading it…";
-    setTimeout(function(){camPhoto();m.textContent="✓ Photo taken.";},1200);
+    $("sd-shoot").disabled=false;$("sd-lvshoot").disabled=false;
+    if(!r.ok){shotMsg(r.error||"The camera didn't take the photo.");return;}
+    shotMsg(SEND.live?"✓ Photo taken. It's shown under Show my last photo.":"✓ Photo taken. Loading it…");
+    setTimeout(function(){camPhoto();if(!SEND.live)shotMsg("✓ Photo taken.");},SEND.live?2000:1200);
   };
   window.ppgCameraPhoto=function(r){
     clearTimeout(SEND.photoTimer);var v=$("sd-pview");if(!v)return;
