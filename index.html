@@ -170,6 +170,8 @@ footer a{color:var(--accent)}
 .sender .srow.iso{color:var(--c-f)}.sender .srow.ap{color:var(--c-c)}.sender .srow.sh{color:var(--c-p)}.sender .srow.wb{color:var(--c-m)}
 .sender .chips{margin-bottom:4px}
 #sender.free .shelp{display:none}
+.sender .evrow{margin:6px 0 4px}.sender .srow.ev{color:var(--c-o)}
+.sender .live #sd-rows{margin-top:4px}
 .sender .slide{display:flex;align-items:center;gap:10px;margin:0 0 6px}
 .sender .slide input{flex:1;height:36px;accent-color:var(--accent)}
 .sender .slide span{font-size:13px;color:var(--muted);min-width:34px;text-align:center}
@@ -1091,7 +1093,7 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div id="sd-lvmeter"></div></div>'+
+      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div class="evrow" id="sd-ev"><div class="srow ev" id="sd-evhead">Brighter / darker · 0</div><div class="slide"><span>darker</span><input type="range" id="sl-ev" min="-9" max="9" step="1" value="0" aria-label="Brighter or darker"><span>brighter</span></div></div><div id="sd-lvmeter"></div></div>'+
       '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
       '<button type="button" class="shoot" id="sd-shoot"><i></i>Take photo</button><p class="shotmsg" id="sd-shotmsg" hidden></p>'+
       '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
@@ -1211,13 +1213,13 @@ details.mine{border-color:var(--mark)}
   function liveSliders(on){
     if(on&&SEND.t&&!SEND.t.free){
       SEND.orig=SEND.t;SEND.free={iso:SEND.pick.iso,ap:SEND.pick.ap,sh:SEND.pick.sh};SEND.freeSynced=true;
-      $("sender").classList.add("free");$("sd-live").after($("sd-rows"));
+      $("sender").classList.add("free");
       drawSend({t:SEND.orig.t,s:["100 to 6400","f/1.4 to f/22","30 s to 1/4000"],free:true});
     }else if(!on&&SEND.orig){
       var t=SEND.orig;SEND.orig=null;$("sender").classList.remove("free");$("sd-go").before($("sd-rows"));drawSend(t);
-    }
+    }else if(!on&&SEND.t&&SEND.t.free)$("sd-live").after($("sd-rows"));
   }
-  function liveStart(){liveSliders(true);$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
+  function liveStart(){liveSliders(true);$("sd-lvmeter").before($("sd-rows"));evReset();$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
   function liveStop(){if(!SEND.live)return;SEND.live=false;liveSliders(false);window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
   /* Frames are fetched as an image from the app (no big strings through JavaScript); the next one is asked for once the last has loaded. */
   function livePull(){if(!SEND.live)return;var im=$("sd-lvimg");
@@ -1232,10 +1234,10 @@ details.mine{border-color:var(--mark)}
     if(why){var res=$("sd-res");res.hidden=false;res.innerHTML="";res.appendChild(el("p","no",why));}};
   /* Light meter and a suggested fix. ev<0 means too dark. */
   var ISO3=[100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400];
-  function fixExposure(x,lens,focal){
+  function fixExposure(x,lens,focal,exact){
     /* Correct about 3/4 of the way, at most 2 stops at a time, so repeated corrections settle instead of swinging. */
-    var need=-Math.max(-2.7,Math.min(2.7,x.meter))*0.75,iso=x.iso,f=x.f,sh=x.shutter,steps=[];
-    if(!(sh>0)||Math.abs(x.meter)<0.5)return null;
+    var need=exact?-x.meter:-Math.max(-2.7,Math.min(2.7,x.meter))*0.75,iso=x.iso,f=x.f,sh=x.shutter,steps=[];
+    if(!(sh>0)||Math.abs(x.meter)<(exact?0.1:0.5))return null;
     need=Math.round(need*3)/3;
     var maxAp=lens?lensMaxAp(lens,focal):1.8,minAp=lens?Math.min(lens.amin,16):16,safe=lens&&focal?safeShutter(lens,focal):1/60;
     function log2(v){return Math.log(v)/Math.LN2;}
@@ -1324,6 +1326,8 @@ details.mine{border-color:var(--mark)}
   function freeSlider(rows,key,name,opts){
     var cur=SEND.free[key],i=-1;
     opts.forEach(function(o,k){if(cur!=null&&Math.abs(o.v-cur)/o.v<0.02)i=k;});
+    if(i<0&&cur>0){var kd={iso:"iso",ap:"f",sh:"sh"}[key];opts=opts.concat([{v:cur,label:camLabel(cur,kd)}]).sort(function(a,b){return key==="sh"?b.v-a.v:a.v-b.v;});
+      opts.forEach(function(o,k){if(o.v===cur)i=k;});}
     if(i<0){opts.forEach(function(o,k){if(o.first)i=k;});if(i<0)i=Math.floor(opts.length/2);}
     SEND.pick[key]=opts[i].v;
     var head=el("div","srow "+key,name+" · "+opts[i].label);rows.appendChild(head);
@@ -1333,6 +1337,19 @@ details.mine{border-color:var(--mark)}
     r.addEventListener("input",function(){var o=opts[+r.value];head.textContent=name+" · "+o.label;SEND.pick[key]=o.v;SEND.free[key]=o.v;});
     r.addEventListener("change",function(){clearTimeout(SEND.freeTimer);SEND.freeTimer=setTimeout(function(){var p=SEND.pick;camSendValues({iso:p.iso||0,f:p.ap||0,shutter:p.sh||0,wb:p.wb&&p.wb!=="Keep"?p.wb:""});},350);});
     w.appendChild(lo);w.appendChild(r);w.appendChild(hi);rows.appendChild(w);
+  }
+  /* Manual brighter/darker: shifts shutter, then ISO, then aperture from the settings when you started dragging. */
+  function evReset(){var r=$("sl-ev");if(!r)return;r.value=0;$("sd-evhead").textContent="Brighter / darker · 0";SEND.evBase=null;
+    if(!r.dataset.wired){r.dataset.wired=1;
+      r.addEventListener("input",function(){var st=+r.value/3;if(!SEND.evBase)SEND.evBase={iso:SEND.pick.iso,f:SEND.pick.ap,shutter:SEND.pick.sh};
+        $("sd-evhead").textContent="Brighter / darker · "+(st>0?"+":"")+(Math.round(st*10)/10)+" stops";});
+      r.addEventListener("change",function(){var b=SEND.evBase,st=+r.value/3;if(!b||!b.iso||!b.f||!b.shutter){evReset();return;}
+        var lens=curLens(),focal=+lsGet("ppg-focal",lens?lens.fw:0),fx=fixExposure({meter:-st,iso:b.iso,f:b.f,shutter:b.shutter},lens,focal,true);
+        if(!fx)return;
+        SEND.free={iso:fx.iso,ap:fx.f,sh:fx.shutter};SEND.freeSynced=true;
+        camSendValues({iso:fx.iso,f:fx.f,shutter:fx.shutter,wb:""});
+        $("sd-evhead").textContent="Brighter / darker · sent ISO "+fx.iso+", f/"+(Math.round(fx.f*10)/10)+", "+camLabel(fx.shutter,"sh")+(Math.abs(fx.left)>=0.3?" (at the limit)":"");
+        drawSend(SEND.t);setTimeout(function(){r.value=0;SEND.evBase=null;},50);});}
   }
   function openFree(){
     SEND.free={};SEND.freeSynced=false;
