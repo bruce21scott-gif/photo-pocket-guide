@@ -1158,7 +1158,7 @@ details.mine{border-color:var(--mark)}
   function camShoot(){
     if(SEND.shooting)return;SEND.shooting=true;
     $("sd-shoot").disabled=true;$("sd-lvshoot").disabled=true;shotMsg("Taking the photo…");
-    clearTimeout(SEND.shotTimer);SEND.shotTimer=setTimeout(function(){window.ppgCameraShot({error:"No answer from the camera."});},30000);
+    clearTimeout(SEND.shotTimer);SEND.shotTimer=setTimeout(function(){window.ppgCameraShot({error:"No answer from the camera."});},50000);
     window.PPGCamera.capture();
   }
   window.ppgCameraShot=function(r){

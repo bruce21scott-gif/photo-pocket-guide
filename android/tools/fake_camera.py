@@ -91,7 +91,7 @@ def u16_array(vals):
 
 def device_info():
     return (struct.pack("<HIH", 100, 0x0A, 100) + ptp_str("microsoft.com: 1.0") + struct.pack("<H", 0)
-            + u16_array([0x1001, 0x1002, 0x1003, 0x1014, 0x1016]) + u16_array([0x4002])
+            + u16_array([0x1001, 0x1002, 0x1003, 0x1014, 0x1016, 0x100E, 0x9207, 0x9201, 0x9202, 0x9203]) + u16_array([0x4002])
             + u16_array(sorted(props)) + u16_array([0x3801]) + u16_array([0x3801])
             + ptp_str("Nikon Corporation") + ptp_str(MODEL) + ptp_str("V1.00") + ptp_str("1234567"))
 

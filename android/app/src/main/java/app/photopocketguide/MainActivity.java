@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
 
     final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
     final java.util.concurrent.ScheduledExecutorService watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-    static final long JOB_LIMIT_MS = 20000, IDLE_CLOSE_MS = 60000;
+    static final long JOB_LIMIT_MS = 40000, IDLE_CLOSE_MS = 60000;
 
     volatile PtpIpClient link;
     volatile long lastUse;
@@ -376,19 +376,22 @@ public class MainActivity extends Activity {
                 String why;
                 if (!live) why = cam.capture();
                 else {
-                    livePause = true; // hold the live frames while the shutter fires
+                    // Leave live view, shoot, then go back into it. Shooting straight from live view
+                    // fails on some bodies (the D7100 answers 0xA004 and then stops responding).
+                    livePause = true; // hold the live frames meanwhile
                     try {
-                        Thread.sleep(250);
-                        why = cam.capture(); // Nikon can shoot straight from live view
-                        if (why != null && !cam.broken) {
-                            // Some bodies won't: leave live view, shoot, then go back into it.
-                            cam.endLiveView();
-                            cam.waitReady();
-                            String again = cam.capture();
-                            if (again == null || again.contains("focus")) why = again;
-                            try { cam.startLiveView(); } catch (java.io.IOException ignored) { }
+                        Thread.sleep(200);
+                        cam.endLiveView();
+                        cam.waitReady(3000);
+                        why = cam.capture();
+                        if (!cam.broken) {
+                            for (int i = 0; i < 20; i++) { // up to ~4 s for the camera to finish with the photo
+                                String no = cam.liveViewProhibited();
+                                if (no == null || !no.contains("still taking")) break;
+                                Thread.sleep(200);
+                            }
+                            try { cam.startLiveView(); } catch (PtpIpClient.PtpException ignored) { }
                         }
-                        cam.waitReady();
                     } finally {
                         livePause = false;
                     }

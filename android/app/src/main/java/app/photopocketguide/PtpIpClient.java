@@ -60,6 +60,7 @@ public class PtpIpClient implements AutoCloseable {
             case 0x201D: return "value not allowed in this mode";
             case 0x201E: return "session already open";
             case 0xA002: return "not allowed in this mode";
+            case 0xA004: return "the camera isn't ready for that yet";
             default: return String.format("error 0x%04X", code);
         }
     }
@@ -88,6 +89,13 @@ public class PtpIpClient implements AutoCloseable {
     /** Property codes the camera says it supports; empty if it didn't say. */
     public final java.util.Set<Integer> supportedProps = new java.util.HashSet<>();
 
+    /** Operation codes the camera says it supports; empty if it didn't say. */
+    public final java.util.Set<Integer> supportedOps = new java.util.HashSet<>();
+
+    public boolean supportsOp(int op) {
+        return supportedOps.isEmpty() || supportedOps.contains(op);
+    }
+
     public boolean supports(int prop) {
         return supportedProps.isEmpty() || supportedProps.contains(prop);
     }
@@ -98,7 +106,8 @@ public class PtpIpClient implements AutoCloseable {
         b.getShort(); b.getInt(); b.getShort();      // standard version, vendor id, vendor version
         readPtpString(b);                              // vendor extension description
         b.getShort();                                  // functional mode
-        skipU16Array(b);                               // operations
+        int ops = b.getInt();                          // operations
+        for (int i = 0; i < ops; i++) supportedOps.add(b.getShort() & 0xFFFF);
         skipU16Array(b);                               // events
         int n = b.getInt();                            // device properties
         for (int i = 0; i < n; i++) supportedProps.add(b.getShort() & 0xFFFF);
@@ -307,7 +316,12 @@ public class PtpIpClient implements AutoCloseable {
 
     /** Waits until the camera stops saying "busy" (up to about 2 s). */
     void waitReady() throws IOException {
-        for (int i = 0; i < 40; i++) {
+        waitReady(2000);
+    }
+
+    /** Waits until the camera stops saying "busy", up to about ms milliseconds. */
+    void waitReady(int ms) throws IOException {
+        for (int i = 0; i < ms / 50; i++) {
             try {
                 transaction(OP_NIKON_DEVICE_READY, null);
                 return;
@@ -360,27 +374,38 @@ public class PtpIpClient implements AutoCloseable {
      * Returns null when done, or a reason the camera gave.
      */
     public String capture() throws IOException {
-        for (int attempt = 0; ; attempt++) {
-            try {
+        // Focusing in dim light can take a while: give the camera longer to answer than usual.
+        try { cmd.setSoTimeout(Math.max(timeoutMs, 15000)); } catch (IOException ignored) { }
+        try {
+            for (int attempt = 0; ; attempt++) {
                 try {
-                    // Nikon's "capture to card" (0xFFFFFFFE = autofocus first, 0 = save to the card).
-                    transaction(OP_NIKON_CAPTURE_REC_IN_MEDIA, null, 0xFFFFFFFE, 0);
+                    boolean done = false;
+                    if (supportsOp(OP_NIKON_CAPTURE_REC_IN_MEDIA)) {
+                        try {
+                            // Nikon's "capture to card" (0xFFFFFFFE = autofocus first, 0 = save to the card).
+                            transaction(OP_NIKON_CAPTURE_REC_IN_MEDIA, null, 0xFFFFFFFE, 0);
+                            done = true;
+                        } catch (PtpException e) {
+                            if (e.code == RC_DEVICE_BUSY || e.code == RC_NIKON_OUT_OF_FOCUS) throw e;
+                            // Not supported or not allowed right now: use the standard capture below.
+                        }
+                    }
+                    if (!done) transaction(OP_INITIATE_CAPTURE, null, 0, 0); // standard PTP capture
+                    waitReady(8000); // the camera is busy while it writes to the card
+                    return null;
                 } catch (PtpException e) {
-                    if (e.code != 0x2005 && e.code != 0x200A && e.code != 0x2006) throw e;
-                    transaction(OP_INITIATE_CAPTURE, null, 0, 0); // standard PTP capture
+                    if (e.code == RC_DEVICE_BUSY && attempt < 25) {
+                        try { Thread.sleep(200); } catch (InterruptedException ie) { throw new IOException(ie); }
+                        continue;
+                    }
+                    if (e.code == RC_NIKON_OUT_OF_FOCUS) return "the camera couldn't focus. Point at something with contrast, or switch the lens to manual focus";
+                    if (e.code == 0xA008) return "the shutter is set to Bulb, which the app can't use";
+                    if (e.code == 0xA021 || e.code == 0xA022) return "check the memory card";
+                    return describe(e.code);
                 }
-                waitReady();
-                return null;
-            } catch (PtpException e) {
-                if (e.code == RC_DEVICE_BUSY && attempt < 15) {
-                    try { Thread.sleep(200); } catch (InterruptedException ie) { throw new IOException(ie); }
-                    continue;
-                }
-                if (e.code == RC_NIKON_OUT_OF_FOCUS) return "the camera couldn't focus. Point at something with contrast, or switch the lens to manual focus";
-                if (e.code == 0xA008) return "the shutter is set to Bulb, which the app can't use";
-                if (e.code == 0xA021 || e.code == 0xA022) return "check the memory card";
-                return describe(e.code);
             }
+        } finally {
+            if (!broken) try { cmd.setSoTimeout(timeoutMs); } catch (IOException ignored) { }
         }
     }
 
