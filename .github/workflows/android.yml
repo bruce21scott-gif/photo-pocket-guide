@@ -32,6 +32,22 @@ jobs:
             echo "PPG_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
           fi
 
+      - name: Build the tips cards into the app
+        run: |
+          mkdir -p android/app/src/main/assets/cards
+          command -v mogrify >/dev/null || sudo apt-get install -y imagemagick
+          ids=$(grep -o '"[A-Za-z0-9]\{20,24\}","[a-z]"\]' index.html | cut -d'"' -f2)
+          n=0
+          for id in $ids; do
+            f="android/app/src/main/assets/cards/$id.jpg"
+            if curl -fsSL --retry 3 -A "Mozilla/5.0" -o "$f" "https://cdn.mos.cms.futurecdn.net/$id.jpg"; then
+              mogrify -resize '1600x1600>' -strip -quality 82 "$f" && n=$((n+1)) || rm -f "$f"
+            else rm -f "$f"; fi
+          done
+          echo "Cards built in: $n"
+          echo "CARDS_OK=$n" >> "$GITHUB_ENV"
+          du -sh android/app/src/main/assets/cards
+
       - name: Build APK
         working-directory: android
         run: ./gradlew --no-daemon assembleRelease
@@ -59,5 +75,6 @@ jobs:
             PhotoPocketGuide-Greg.apk
           body: |
             Photo Pocket Guide for Android, with Send to camera for Nikon cameras over Wi-Fi (D7100 + WU-1a, D5300 built-in Wi-Fi).
-            Bruce: PhotoPocketGuide.apk. Greg: PhotoPocketGuide-Greg.apk (no Nikon cheats tab).
+            Bruce: PhotoPocketGuide.apk. Greg: PhotoPocketGuide-Greg.apk (D5300 cheats).
+            Tips cards built in: ${{ env.CARDS_OK }} of 72.
             On the phone: download the APK below, open it, and allow installing from this source when asked.
