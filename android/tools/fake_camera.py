@@ -157,6 +157,10 @@ def main():
             info += struct.pack("<IHII", 0, 1 if fmt == 0x3001 else 0, 0, 0) + ptp_str(oname) + ptp_str(DATES.get(oname, "20261214T170000")) + ptp_str("") + ptp_str("")
             send_data(cmd, tid, info)
             respond(cmd, 0x2001, tid)
+        elif op == 0x9207:
+            assert params == (0xFFFFFFFE, 0), params
+            log.append({"captured": True})
+            respond(cmd, 0x2001, tid)
         elif op == 0x9201:
             live["on"] = True
             respond(cmd, 0x2019, tid)  # busy at first, like a real body

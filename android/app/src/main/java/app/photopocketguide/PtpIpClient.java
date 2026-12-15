@@ -350,6 +350,40 @@ public class PtpIpClient implements AutoCloseable {
         return null;
     }
 
+    // ---------- taking a photo ----------
+
+    static final int OP_INITIATE_CAPTURE = 0x100E, OP_NIKON_CAPTURE_REC_IN_MEDIA = 0x9207,
+            RC_NIKON_OUT_OF_FOCUS = 0xA002;
+
+    /**
+     * Fires the shutter and saves to the memory card, focusing first if autofocus is on.
+     * Returns null when done, or a reason the camera gave.
+     */
+    public String capture() throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                try {
+                    // Nikon's "capture to card" (0xFFFFFFFE = autofocus first, 0 = save to the card).
+                    transaction(OP_NIKON_CAPTURE_REC_IN_MEDIA, null, 0xFFFFFFFE, 0);
+                } catch (PtpException e) {
+                    if (e.code != 0x2005 && e.code != 0x200A && e.code != 0x2006) throw e;
+                    transaction(OP_INITIATE_CAPTURE, null, 0, 0); // standard PTP capture
+                }
+                waitReady();
+                return null;
+            } catch (PtpException e) {
+                if (e.code == RC_DEVICE_BUSY && attempt < 15) {
+                    try { Thread.sleep(200); } catch (InterruptedException ie) { throw new IOException(ie); }
+                    continue;
+                }
+                if (e.code == RC_NIKON_OUT_OF_FOCUS) return "the camera couldn't focus. Point at something with contrast, or switch the lens to manual focus";
+                if (e.code == 0xA008) return "the shutter is set to Bulb, which the app can't use";
+                if (e.code == 0xA021 || e.code == 0xA022) return "check the memory card";
+                return describe(e.code);
+            }
+        }
+    }
+
     // ---------- photos on the card ----------
 
     static final int OP_GET_STORAGE_IDS = 0x1004, OP_GET_OBJECT_HANDLES = 0x1007, OP_GET_OBJECT_INFO = 0x1008,

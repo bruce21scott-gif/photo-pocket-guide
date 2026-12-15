@@ -354,6 +354,16 @@ public class MainActivity extends Activity {
             cameraQueue.execute(MainActivity.this::dropLink);
         }
 
+        /** Takes a photo. Answers via window.ppgCameraShot({ok, error}). */
+        @JavascriptInterface
+        public void capture() {
+            job("ppgCameraShot", cam -> {
+                String why = cam.capture();
+                return why == null ? "{\"connected\":true,\"ok\":true}"
+                        : "{\"connected\":true,\"ok\":false,\"error\":" + CameraSettings.Report.q("No photo: " + why + ".") + "}";
+            }, MainActivity::failJson);
+        }
+
         /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
         @JavascriptInterface
         public void latestPhoto() {
