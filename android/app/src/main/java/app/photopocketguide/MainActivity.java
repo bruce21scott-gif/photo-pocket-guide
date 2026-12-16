@@ -482,6 +482,31 @@ public class MainActivity extends Activity {
             }, MainActivity::failJson);
         }
 
+        /**
+         * Tap-to-focus after the aperture changed: Nikon live view keeps the aperture it started with,
+         * so restart live view (the lens stops down to the new aperture, showing its depth of field), then focus.
+         */
+        @JavascriptInterface
+        public void focusAtFresh(double x, double y) {
+            job("ppgCameraFocus", cam -> {
+                boolean live = liveThread != null && liveThread.isAlive() && !liveStop;
+                if (live) {
+                    livePause = true;
+                    try {
+                        cam.endLiveView();
+                        cam.waitReady(3000);
+                        cam.startLiveView();
+                        PtpIpClient.sleep(300);
+                    } finally {
+                        livePause = false;
+                    }
+                }
+                String why = cam.focusAt(x, y);
+                return why == null ? "{\"connected\":true,\"ok\":true,\"fresh\":true}"
+                        : "{\"connected\":true,\"ok\":false,\"error\":" + CameraSettings.Report.q("Not focused: " + why + ".") + "}";
+            }, MainActivity::failJson);
+        }
+
         /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
         @JavascriptInterface
         public void latestPhoto() {
