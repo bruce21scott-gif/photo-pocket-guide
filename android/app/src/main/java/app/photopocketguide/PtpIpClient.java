@@ -345,6 +345,64 @@ public class PtpIpClient implements AutoCloseable {
         try { transaction(OP_NIKON_END_LIVE_VIEW, null); } catch (IOException ignored) { }
     }
 
+    static final int OP_NIKON_AF_DRIVE = 0x90C1, OP_NIKON_CHANGE_AF_AREA = 0x9205;
+    /** Sensor-area size reported in the live view header (Nikon "whole size"); 6000 x 4000 until read. */
+    volatile int lvWholeW = 6000, lvWholeH = 4000;
+
+    /** Reads the "whole size" from a live view header: big-endian u16 pairs; tries the usual offsets. */
+    void readLiveHeader(byte[] d, int jpegStart) {
+        for (int off : new int[]{4, 12}) {
+            if (off + 4 > jpegStart) continue;
+            int w = ((d[off] & 0xFF) << 8) | (d[off + 1] & 0xFF), h = ((d[off + 2] & 0xFF) << 8) | (d[off + 3] & 0xFF);
+            if (w >= 2000 && w <= 9000 && h >= 1300 && h <= 7000 && w > h) { lvWholeW = w; lvWholeH = h; return; }
+        }
+    }
+
+    /**
+     * Live view tap-to-focus: moves the focus point to (fx, fy) (0..1 across the picture) and focuses there.
+     * Returns null when focused, or a reason.
+     */
+    public String focusAt(double fx, double fy) throws IOException {
+        int x = (int) Math.round(Math.max(0, Math.min(1, fx)) * lvWholeW), y = (int) Math.round(Math.max(0, Math.min(1, fy)) * lvWholeH);
+        try {
+            transaction(OP_NIKON_CHANGE_AF_AREA, null, x, y);
+        } catch (PtpException e) {
+            if (e.code != 0x2005 && e.code != RC_DEVICE_BUSY) return describe(e.code); // not supported: just focus where the point is
+        }
+        try { cmd.setSoTimeout(Math.max(timeoutMs, 12000)); } catch (IOException ignored) { }
+        try {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    transaction(OP_NIKON_AF_DRIVE, null);
+                    break;
+                } catch (PtpException e) {
+                    if (e.code == RC_DEVICE_BUSY && attempt < 15) { sleep(150); continue; }
+                    if (e.code == 0xA002) return "the camera couldn't focus there";
+                    if (e.code == 0x2019) return "the camera is busy";
+                    return e.code == 0xA00C || e.code == 0x200F ? "switch the lens and camera to AF (not MF)" : describe(e.code);
+                }
+            }
+            // DeviceReady stays busy while the lens moves, then answers OK or "out of focus".
+            for (int i = 0; i < 80; i++) {
+                try {
+                    transaction(OP_NIKON_DEVICE_READY, null);
+                    return null;
+                } catch (PtpException e) {
+                    if (e.code == RC_DEVICE_BUSY) { sleep(100); continue; }
+                    if (e.code == 0xA002) return "the camera couldn't focus there";
+                    return null;
+                }
+            }
+            return null;
+        } finally {
+            if (!broken) try { cmd.setSoTimeout(timeoutMs); } catch (IOException ignored) { }
+        }
+    }
+
+    static void sleep(long ms) throws IOException {
+        try { Thread.sleep(ms); } catch (InterruptedException ie) { throw new IOException(ie); }
+    }
+
     /** One live view frame as JPEG, or null if the camera wasn't ready this time. */
     public byte[] liveViewFrame() throws IOException {
         byte[] d;
@@ -359,7 +417,10 @@ public class PtpIpClient implements AutoCloseable {
             throw e;
         }
         for (int i = 0; i + 1 < d.length && i < 4096; i++) { // skip Nikon's header to the JPEG start
-            if ((d[i] & 0xFF) == 0xFF && (d[i + 1] & 0xFF) == 0xD8) return java.util.Arrays.copyOfRange(d, i, d.length);
+            if ((d[i] & 0xFF) == 0xFF && (d[i + 1] & 0xFF) == 0xD8) {
+                if (i >= 16) readLiveHeader(d, i);
+                return java.util.Arrays.copyOfRange(d, i, d.length);
+            }
         }
         return null;
     }

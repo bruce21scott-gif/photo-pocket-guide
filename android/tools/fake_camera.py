@@ -91,7 +91,7 @@ def u16_array(vals):
 
 def device_info():
     return (struct.pack("<HIH", 100, 0x0A, 100) + ptp_str("microsoft.com: 1.0") + struct.pack("<H", 0)
-            + u16_array([0x1001, 0x1002, 0x1003, 0x1014, 0x1016, 0x100E, 0x9207, 0x9201, 0x9202, 0x9203]) + u16_array([0x4002])
+            + u16_array([0x1001, 0x1002, 0x1003, 0x1014, 0x1016, 0x100E, 0x9207, 0x9201, 0x9202, 0x9203, 0x9205, 0x90C1]) + u16_array([0x4002])
             + u16_array(sorted(props)) + u16_array([0x3801]) + u16_array([0x3801])
             + ptp_str("Nikon Corporation") + ptp_str(MODEL) + ptp_str("V1.00") + ptp_str("1234567"))
 
@@ -171,7 +171,13 @@ def main():
                 respond(cmd, 0xA00B, tid)
                 continue
             live["frames"] = live.get("frames", 0) + 1
-            send_data(cmd, tid, b"\x00" * 384 + b"\xff\xd8FRAME%d\xff\xd9" % live["frames"])
+            send_data(cmd, tid, struct.pack(">HHHHHH", 640, 424, 6000, 4000, 640, 424) + b"\x00" * 372 + b"\xff\xd8FRAME%d\xff\xd9" % live["frames"])
+            respond(cmd, 0x2001, tid)
+        elif op == 0x9205:
+            log.append({"af_area": list(params)})
+            respond(cmd, 0x2001, tid)
+        elif op == 0x90C1:
+            log.append({"af_drive": True})
             respond(cmd, 0x2001, tid)
         elif op == 0x9202:
             live["on"] = False

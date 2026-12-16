@@ -401,6 +401,16 @@ public class MainActivity extends Activity {
             }, MainActivity::failJson);
         }
 
+        /** Live view tap-to-focus at (x, y), each 0..1 across the picture. Answers via window.ppgCameraFocus({ok, error}). */
+        @JavascriptInterface
+        public void focusAt(double x, double y) {
+            job("ppgCameraFocus", cam -> {
+                String why = cam.focusAt(x, y);
+                return why == null ? "{\"connected\":true,\"ok\":true}"
+                        : "{\"connected\":true,\"ok\":false,\"error\":" + CameraSettings.Report.q("Not focused: " + why + ".") + "}";
+            }, MainActivity::failJson);
+        }
+
         /** Fetches the newest photo's preview. Answers via window.ppgCameraPhoto(info). */
         @JavascriptInterface
         public void latestPhoto() {

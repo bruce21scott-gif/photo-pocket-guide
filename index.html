@@ -160,6 +160,7 @@ dd{margin:2px 0 0;color:var(--ink)}
 .kv dd{margin:0;font-weight:600;font-size:19px}
 .scale{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--muted);margin:6px 0 2px}
 .steps{font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#credit-box summary{cursor:pointer;font-size:13px}
 footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding:14px 0 30px}
 footer a{color:var(--accent)}
 [hidden]{display:none!important}
@@ -209,8 +210,13 @@ footer a{color:var(--accent)}
 .viewer .vcredit{margin:0;padding:10px 14px 18px;font-size:14px;color:var(--muted)}
 .viewer .vcredit a{color:inherit}
 .sender .lvbtn{display:block;width:100%;margin:0 0 8px;font:600 17px var(--body);padding:11px;border-radius:8px;border:2px solid var(--c-w);background:var(--surface);color:var(--c-w);cursor:pointer}
-.sender .live{position:sticky;top:0;z-index:2;background:var(--bg);padding:0 0 8px;margin:0 0 6px}
+.sender .live{position:static;background:var(--bg);padding:0 0 8px;margin:0 0 6px}
 .sender .live img{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:#000;border-radius:8px}
+.sender .live .lvpic{position:relative}
+.sender .live .afbox{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border:2px solid #fff;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.5);pointer-events:none}
+.sender .live .afbox.ok{border-color:#2ecc71}
+.sender .live .afbox.bad{border-color:#e74c3c}
+.sender .live .lvhint{font-size:13px;color:var(--muted);margin:4px 0 0}
 .sender .live .lvbar{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px}
 .sender .live .lvbar span{flex:1}
 .sender .live .lvbar button{font:600 14px var(--body);padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
@@ -572,7 +578,7 @@ details.mine{border-color:var(--mark)}
   <section id="view-sheets" role="tabpanel" aria-labelledby="tab-sheets" hidden>
     <p class="empty" id="sempty" hidden>No cheat sheets match that search.</p>
     <h2 class="grp">Cheat sheets</h2>
-    <p class="grpnote">Free cheat sheets by theCamera.School (thecamera.school). Tap a sheet to open it full size and zoom in.</p>
+    <p class="grpnote">Tap a sheet to open it full size and zoom in.</p>
     <div class="tiles" id="sheets-grid"></div>
   </section>
   <section id="view-nikon" role="tabpanel" aria-labelledby="tab-nikon" hidden>
@@ -589,8 +595,7 @@ details.mine{border-color:var(--mark)}
 
 <footer>
   <div class="wrap">
-    Tips cards are by Digital Camera World, used with permission. In the Android app they are built in and work offline; elsewhere they load from their site. <a href="https://www.digitalcameraworld.com/tutorials/tips-cards-for-photographers" target="_blank" rel="noopener noreferrer">See the original article</a>. The quick guides are written for this app on the topics covered in a reel by @tishyphoto. The settings tiles list the figures from the cheat sheets you supplied.
-    <div id="credit-box"><p style="margin:12px 0 0"><strong>Photo credits.</strong> Sample photos are from Wikimedia Commons, cropped and resized, under the licences shown.</p><ul class="credits" id="credit-list"></ul></div>
+    <details id="credit-box"><summary>Images used with permission or under licence.</summary><p style="margin:8px 0 0">Sample photos from Wikimedia Commons:</p><ul class="credits" id="credit-list"></ul></details>
   </div>
 </footer>
 
@@ -856,8 +861,7 @@ details.mine{border-color:var(--mark)}
     if(st){cr.appendChild(el("strong",null,"Suggested: ISO "+st[0]+", "+st[1]+", "+st[2]+". "));}
     var vs=$("vsend");if(!vs){vs=el("button","vsendb","Send to camera");vs.type="button";vs.id="vsend";$("vzoom").parentNode.insertBefore(vs,$("vzoom"));vs.addEventListener("click",function(){var c2=vs._card;$("vclose").click();openSend(cardTile(c2));});}
     vs._card=c;vs.hidden=!(st&&window.PPGCamera);
-    cr.appendChild(document.createTextNode("Card © Digital Camera World, used with permission. "));
-    var a=el("a",null,"See it on their site");a.href=online;a.target="_blank";a.rel="noopener noreferrer";cr.appendChild(a);cr.hidden=false;
+    cr.hidden=!st;
   }
   function openViewer(src,title){$("vcredit").hidden=true;if($("vsend"))$("vsend").hidden=true;$("vimg").src=src;$("vimg").className="";$("vzoom").textContent="Zoom in";$("vtitle").textContent=title;$("viewer").hidden=false;}
   $("vclose").addEventListener("click",function(){$("viewer").hidden=true;$("vimg").onerror=null;$("vimg").removeAttribute("src");});
@@ -900,7 +904,7 @@ details.mine{border-color:var(--mark)}
     var hs=document.querySelector("header .sub");if(hs)hs.textContent="72 tips cards, settings tiles, 12 quick guides and your Nikon D5300 cheats. Add your own anywhere with +.";}
   /* theCamera.School cheat sheets: files in sheets/ (bundled in the Android app). */
   var CSHEETS=[["triangle","Exposure triangle","exposure aperture shutter iso"],["aperture","Aperture","f-number depth of field"],["shutter","Shutter speed","motion freeze blur"],["iso","ISO","grain sensitivity"],["settings","Camera settings","scenes white balance focus mode dial handheld"]];
-  (function(){var g=$("sheets-grid");CSHEETS.forEach(function(c){NKIMG["cs_"+c[0]]="sheets/"+c[0]+".jpg";var t=tileFrom({t:c[1]+" cheat sheet",img:"cs_"+c[0],n:"theCamera.School"});t.dataset.words=c[2];g.appendChild(t);});})();
+  (function(){var g=$("sheets-grid");CSHEETS.forEach(function(c){NKIMG["cs_"+c[0]]="sheets/"+c[0]+".jpg";var t=tileFrom({t:c[1]+" cheat sheet",img:"cs_"+c[0]});t.dataset.words=c[2];g.appendChild(t);});})();
   function filterSheets(){var term=state.q.trim().toLowerCase(),shown=0;[].forEach.call(document.querySelectorAll("#sheets-grid .tile"),function(t){var ok=!term||(t.textContent+" "+(t.dataset.words||"")).toLowerCase().indexOf(term)>=0;t.hidden=!ok;if(ok)shown++;});$("sempty").hidden=shown>0;}
   if(window.PPGCamera&&window.PPGCamera.send){var hs2=document.querySelector("header .sub");if(hs2){var tb=el("button","takenow");tb.type="button";tb.innerHTML="<i></i>Take photo now";tb.addEventListener("click",openFree);hs2.replaceWith(tb);}}
   var VIEWS=["cards","tiles","guides","sheets","nikon"];
@@ -930,7 +934,7 @@ details.mine{border-color:var(--mark)}
   [].forEach.call(document.querySelectorAll("img[data-ph]"),function(im){var s=PHOTOS[im.dataset.ph];if(s)im.src=s;else im.remove();});
   var cl=$("credit-list");
   CREDITS.forEach(function(c){var li=el("li");var a=el("a",null,c.title);a.href=c.page;a.target="_blank";a.rel="noopener noreferrer";li.appendChild(a);li.appendChild(document.createTextNode(" by "+(c.artist||"unknown author")+", "+c.licence));cl.appendChild(li);});
-  if(!CREDITS.length)$("credit-box").hidden=true;
+  
   /* Your own additions: saved on this device in IndexedDB, with backup and restore. */
   var MINE={db:null,items:[]};
   function mineOpen(cb){
@@ -1093,7 +1097,7 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><img id="sd-lvimg" alt="Live view from the camera"><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div class="evrow" id="sd-ev"><div class="srow ev" id="sd-evhead">Brighter / darker · 0</div><div class="slide"><span>darker</span><input type="range" id="sl-ev" min="-9" max="9" step="1" value="0" aria-label="Brighter or darker"><span>brighter</span></div></div><div id="sd-lvmeter"></div></div>'+
+      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><div class="lvpic"><img id="sd-lvimg" alt="Live view from the camera"><span class="afbox" id="sd-afbox" hidden></span></div><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="lvhint" id="sd-lvhint">Tap the picture to focus there.</p><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div class="evrow" id="sd-ev"><div class="srow ev" id="sd-evhead">Brighter / darker · 0</div><div class="slide"><span>darker</span><input type="range" id="sl-ev" min="-9" max="9" step="1" value="0" aria-label="Brighter or darker"><span>brighter</span></div></div><div id="sd-lvmeter"></div></div>'+
       '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
       '<button type="button" class="shoot" id="sd-shoot"><i></i>Take photo</button><p class="shotmsg" id="sd-shotmsg" hidden></p>'+
       '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
@@ -1226,6 +1230,21 @@ details.mine{border-color:var(--mark)}
     im.onload=function(){setTimeout(livePull,80);};im.onerror=function(){setTimeout(livePull,400);};
     im.src="/live/frame.jpg?n="+Date.now();}
   window.ppgLiveStarted=function(name){if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");livePull();};
+  /* Tap-to-focus on the live picture. */
+  var AF={t:0};
+  document.addEventListener("click",function(e){
+    var im=e.target;if(!im||im.id!=="sd-lvimg"||!SEND.live||!window.PPGCamera||!window.PPGCamera.focusAt)return;
+    var r=im.getBoundingClientRect(),nw=im.naturalWidth||3,nh=im.naturalHeight||2,sc=Math.min(r.width/nw,r.height/nh),w=nw*sc,h=nh*sc,ox=(r.width-w)/2,oy=(r.height-h)/2;
+    var px=e.clientX-r.left,py=e.clientY-r.top,x=(px-ox)/w,y=(py-oy)/h;
+    if(x<0||x>1||y<0||y>1)return;
+    var b=$("sd-afbox");b.style.left=px+"px";b.style.top=py+"px";b.className="afbox";b.hidden=false;
+    $("sd-lvhint").textContent="Focusing…";
+    clearTimeout(AF.t);AF.t=setTimeout(function(){window.ppgCameraFocus({ok:false,error:"The camera didn't answer the focus request."});},20000);
+    window.PPGCamera.focusAt(x,y);
+  });
+  window.ppgCameraFocus=function(r){clearTimeout(AF.t);var b=$("sd-afbox"),h=$("sd-lvhint");if(!b)return;
+    if(r&&r.ok){b.className="afbox ok";h.textContent="Focused. Tap again to refocus.";setTimeout(function(){if(b.className==="afbox ok")b.hidden=true;},2500);}
+    else{b.className="afbox bad";h.textContent=(r&&r.error)||"Couldn't focus.";}};
   window.ppgLiveFrame=function(b64){var im=$("sd-lvimg");if(im&&SEND.live)im.src="data:image/jpeg;base64,"+b64;};
   window.ppgLiveMeter=function(x){if(!SEND.live||!x)return;
     if(Date.now()<(SEND.meterHold||0))return;
