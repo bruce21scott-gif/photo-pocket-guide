@@ -1,6 +1,6 @@
 // Photo Pocket Guide: keeps the app on the phone so it opens with no signal.
 // Serves the saved copy straight away, then checks for a newer one in the background.
-const CACHE = "ppg-v1";
+const CACHE = "ppg-v2";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

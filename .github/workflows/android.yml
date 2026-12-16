@@ -1,0 +1,80 @@
+name: Android app
+
+on:
+  push:
+    paths: ["android/**", "index.html", "sheets/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Use private signing key if one is set
+        env:
+          KS: ${{ secrets.PPG_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.PPG_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/ppg.keystore"
+            echo "PPG_KEYSTORE=$RUNNER_TEMP/ppg.keystore" >> "$GITHUB_ENV"
+            echo "PPG_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the tips cards into the app
+        run: |
+          mkdir -p android/app/src/main/assets/cards
+          command -v mogrify >/dev/null || sudo apt-get install -y imagemagick
+          ids=$(grep -o '"[A-Za-z0-9]\{20,24\}","[a-z]"\]' index.html | cut -d'"' -f2)
+          n=0
+          for id in $ids; do
+            f="android/app/src/main/assets/cards/$id.jpg"
+            if curl -fsSL --retry 3 -A "Mozilla/5.0" -o "$f" "https://cdn.mos.cms.futurecdn.net/$id.jpg"; then
+              mogrify -resize '1600x1600>' -strip -quality 82 "$f" && n=$((n+1)) || rm -f "$f"
+            else rm -f "$f"; fi
+          done
+          echo "Cards built in: $n"
+          echo "CARDS_OK=$n" >> "$GITHUB_ENV"
+          du -sh android/app/src/main/assets/cards
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name the APK
+        run: |
+          cp android/app/build/outputs/apk/bruce/release/app-bruce-release.apk PhotoPocketGuide.apk
+          cp android/app/build/outputs/apk/greg/release/app-greg-release.apk PhotoPocketGuide-Greg.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoPocketGuide-apk
+          path: PhotoPocketGuide*.apk
+
+      - name: Publish download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Android app build ${{ github.run_number }}${{ github.ref_name != 'main' && format(' (test, {0})', github.ref_name) || '' }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: ${{ github.ref_name == 'main' }}
+          files: |
+            PhotoPocketGuide.apk
+            PhotoPocketGuide-Greg.apk
+          body: |
+            Photo Pocket Guide for Android, with Send to camera for Nikon cameras over Wi-Fi (D7100 + WU-1a, D5300 built-in Wi-Fi).
+            Bruce: PhotoPocketGuide.apk. Greg: PhotoPocketGuide-Greg.apk (D5300 cheats).
+            Tips cards built in: ${{ env.CARDS_OK }} of 72.
+            On the phone: download the APK below, open it, and allow installing from this source when asked.
