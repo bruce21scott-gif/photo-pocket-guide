@@ -80,8 +80,8 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
 h1{font-family:var(--display);font-weight:700;font-size:30px;line-height:1;margin:0;letter-spacing:.01em;text-transform:uppercase}
 .sub{color:var(--muted);font-size:14px;margin:4px 0 10px}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.tabs{grid-template-columns:repeat(5,1fr)}
-@media (max-width:640px){.tabs{grid-template-columns:repeat(6,1fr)}.tabs .tab{grid-column:span 2}.tabs .tab:nth-child(n+4){grid-column:span 3}}
+.tabs{grid-template-columns:repeat(6,1fr)}
+@media (max-width:640px){.tabs{grid-template-columns:repeat(6,1fr)}.tabs .tab{grid-column:span 2}}
 .tab{font:600 16px var(--body);padding:10px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .search{display:block;width:100%;margin-top:10px;font:400 17px var(--body);padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
@@ -136,6 +136,9 @@ dd{margin:2px 0 0;color:var(--ink)}
 .tile .secl li{margin-bottom:3px}
 .sheetbtn{display:block;width:calc(100% + 24px);margin:-12px -12px 10px;padding:0;border:0;background:var(--bg);cursor:zoom-in}
 .sheetbtn img{display:block;width:100%;height:auto}
+#snap-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#snap-grid .sheetbtn img{aspect-ratio:4/3;object-fit:cover;object-position:top}
+#snap-grid .tile h3{font-size:16px;margin:0}
 .viewer{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
 .viewer .vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .viewer .vtitle{flex:1 1 100%;font-weight:700;font-size:17px;min-width:0;overflow-wrap:break-word}
@@ -261,6 +264,7 @@ details.mine{border-color:var(--mark)}
       <button class="tab" id="tab-tiles" role="tab" aria-selected="false" aria-controls="view-tiles">Settings</button>
       <button class="tab" id="tab-guides" role="tab" aria-selected="false" aria-controls="view-guides">Guides</button>
       <button class="tab" id="tab-sheets" role="tab" aria-selected="false" aria-controls="view-sheets">Cheat sheets</button>
+      <button class="tab" id="tab-snap" role="tab" aria-selected="false" aria-controls="view-snap">Snap cards</button>
       <button class="tab" id="tab-nikon" role="tab" aria-selected="false" aria-controls="view-nikon">Nikon Cheats</button>
     </div>
     <input class="search" id="q" type="search" placeholder="Search, e.g. portrait, macro, flash" autocomplete="off" aria-label="Search">
@@ -580,6 +584,12 @@ details.mine{border-color:var(--mark)}
     <h2 class="grp">Cheat sheets</h2>
     <p class="grpnote">Tap a sheet to open it full size and zoom in.</p>
     <div class="tiles" id="sheets-grid"></div>
+  </section>
+  <section id="view-snap" role="tabpanel" aria-labelledby="tab-snap" hidden>
+    <p class="empty" id="snempty" hidden>No snap cards match that search.</p>
+    <h2 class="grp">Snap cards</h2>
+    <p class="grpnote">44 quick-reference cards. Tap one to open it full size and zoom in.</p>
+    <div class="tiles" id="snap-grid"></div>
   </section>
   <section id="view-nikon" role="tabpanel" aria-labelledby="tab-nikon" hidden>
     <p class="empty" id="nempty" hidden>No Nikon tiles match that search.</p>
@@ -905,12 +915,15 @@ details.mine{border-color:var(--mark)}
   /* theCamera.School cheat sheets: files in sheets/ (bundled in the Android app). */
   var CSHEETS=[["triangle","Exposure triangle","exposure aperture shutter iso"],["aperture","Aperture","f-number depth of field"],["shutter","Shutter speed","motion freeze blur"],["iso","ISO","grain sensitivity"],["settings","Camera settings","scenes white balance focus mode dial handheld"]];
   (function(){var g=$("sheets-grid");CSHEETS.forEach(function(c){NKIMG["cs_"+c[0]]="sheets/"+c[0]+".jpg";var t=tileFrom({t:c[1]+" cheat sheet",img:"cs_"+c[0]});t.dataset.words=c[2];g.appendChild(t);});})();
+  var SNAP=["Exposure compensation", "Exposure triangle", "Understanding the histogram", "Landscape exposure", "Photos in low light", "Manual mode", "Mastering backlight", "Autofocus modes", "Background blur", "Depth of field", "Drive modes", "RAW vs JPEG", "White balance", "Aperture (f-stop)", "DSLR terminology", "Understanding ISO", "Metering modes", "Shooting modes", "Shutter speed", "Taking sharp pictures", "How to hold the camera", "Lens focal length", "Scene modes", "Composition: beginner 1", "Composition: beginner 2", "Composition: intermediate 1", "Composition: intermediate 2", "Composition psychology", "In-camera flash", "Portrait crop guide", "Group posing guide", "Photographing women", "Photographing men", "Planning a family portrait", "Indoor natural light", "Outdoor natural light", "Landscape checklist", "Landscape creative tips", "Macro photography", "Night photography", "Bird photography", "Photographing moving water", "Photographing sunsets", "Social media image sizes"];
+  (function(){var g=$("snap-grid");SNAP.forEach(function(t,i){NKIMG["snap"+(i+1)]="sheets/snap/snap"+(i+1)+".jpg";g.appendChild(tileFrom({t:t,img:"snap"+(i+1)}));});[].forEach.call(g.querySelectorAll("img"),function(im){im.loading="lazy";});})();
+  function filterSnap(){var term=state.q.trim().toLowerCase(),shown=0;[].forEach.call(document.querySelectorAll("#snap-grid .tile"),function(t){var ok=!term||t.textContent.toLowerCase().indexOf(term)>=0;t.hidden=!ok;if(ok)shown++;});$("snempty").hidden=shown>0;}
   function filterSheets(){var term=state.q.trim().toLowerCase(),shown=0;[].forEach.call(document.querySelectorAll("#sheets-grid .tile"),function(t){var ok=!term||(t.textContent+" "+(t.dataset.words||"")).toLowerCase().indexOf(term)>=0;t.hidden=!ok;if(ok)shown++;});$("sempty").hidden=shown>0;}
   if(window.PPGCamera&&window.PPGCamera.send){var hs2=document.querySelector("header .sub");if(hs2){var tb=el("button","takenow");tb.type="button";tb.innerHTML="<i></i>Take photo now";tb.addEventListener("click",openFree);hs2.replaceWith(tb);}}
-  var VIEWS=["cards","tiles","guides","sheets","nikon"];
-  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",sheets:"Search, e.g. aperture, ISO, shutter",nikon:EDITION==="greg"?"Search, e.g. autofocus, Fn, self-timer":"Search, e.g. autofocus, Sigma, kids"};
+  var VIEWS=["cards","tiles","guides","sheets","snap","nikon"];
+  var HINTS={cards:"Search, e.g. portrait, macro, flash",tiles:"Search, e.g. sunny, sports, white balance",guides:"Search, e.g. ISO, histogram, night",sheets:"Search, e.g. aperture, ISO, shutter",snap:"Search, e.g. histogram, flash, night",nikon:EDITION==="greg"?"Search, e.g. autofocus, Fn, self-timer":"Search, e.g. autofocus, Sigma, kids"};
   function fromHash(){var h=location.hash.replace("#","");return VIEWS.indexOf(h)>=0?h:"cards";}
-  function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else if(state.view==="sheets")filterSheets();else filterGuides();}
+  function refresh(){if(typeof updateMineCount==="function")updateMineCount();if(state.view==="cards")render();else if(state.view==="tiles")filterTiles();else if(state.view==="nikon")filterNikon();else if(state.view==="sheets")filterSheets();else if(state.view==="snap")filterSnap();else filterGuides();}
   function show(view){
     state.view=VIEWS.indexOf(view)>=0?view:"cards";
     VIEWS.forEach(function(v){
