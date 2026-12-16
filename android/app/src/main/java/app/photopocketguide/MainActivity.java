@@ -10,6 +10,8 @@ import android.net.LinkProperties;
 import android.net.RouteInfo;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
@@ -120,6 +122,7 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new CameraBridge(), "PPGCamera");
         startIdleCheck();
+        holdCameraWifi();
 
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(START);
@@ -163,12 +166,67 @@ public class MainActivity extends Activity {
      * Use the Wi-Fi network explicitly.
      */
     Network wifiNetwork() {
+        Network held = cameraNet;
+        if (held != null) return held;
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         for (Network n : cm.getAllNetworks()) {
             NetworkCapabilities c = cm.getNetworkCapabilities(n);
             if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return n;
         }
         return null;
+    }
+
+    // ---------- keeping the camera's Wi-Fi up ----------
+    //
+    // The camera's Wi-Fi has no internet. Without an app asking for it, Android may drop it or
+    // switch to mobile data, and Wi-Fi power saving can stall the link. So while the app is open we
+    // request that Wi-Fi network (without needing internet), bind the app to it, and hold a Wi-Fi lock.
+
+    volatile Network cameraNet;
+    ConnectivityManager.NetworkCallback netCallback;
+    WifiManager.WifiLock wifiLock;
+
+    void holdCameraWifi() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+            netCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { cameraNet = n; }
+                @Override public void onLost(Network n) {
+                    if (n.equals(cameraNet)) { cameraNet = null; PtpIpClient c = link; if (c != null) c.abort(); }
+                }
+            };
+            cm.requestNetwork(req, netCallback);
+        } catch (Exception ignored) { }
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            wifiLock = wm.createWifiLock(android.os.Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ppg-camera");
+            wifiLock.setReferenceCounted(false);
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try { if (wifiLock != null) wifiLock.acquire(); } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception ignored) { }
+        try { if (netCallback != null) ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCallback); } catch (Exception ignored) { }
+    }
+
+    /** Keeps the phone screen on while the camera screen is open, so the phone sleeping doesn't cut the link. */
+    void keepScreenOn(boolean on) {
+        runOnUiThread(() -> {
+            if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
     }
 
     /** The camera adaptor is the Wi-Fi network's gateway (normally 192.168.1.1 on the WU-1a). */
@@ -193,7 +251,8 @@ public class MainActivity extends Activity {
 
     final java.util.concurrent.ExecutorService cameraQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
     final java.util.concurrent.ScheduledExecutorService watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-    static final long JOB_LIMIT_MS = 40000, IDLE_CLOSE_MS = 60000;
+    static final long JOB_LIMIT_MS = 40000, IDLE_CLOSE_MS = 10 * 60000, PING_MS = 8000;
+    volatile long lastPing;
 
     volatile PtpIpClient link;
     volatile long lastUse;
@@ -205,6 +264,7 @@ public class MainActivity extends Activity {
     PtpIpClient link() throws java.io.IOException {
         PtpIpClient c = link;
         if (c != null && !c.broken) return c;
+        keepScreenOn(true);
         dropLink();
         Network wifi = wifiNetwork();
         if (wifi == null) throw new java.io.IOException("the phone isn't on the camera's Wi-Fi. Turn on the camera's Wi-Fi (or the WU-1a) and join its network (Nikon_WU…) first");
@@ -265,8 +325,16 @@ public class MainActivity extends Activity {
     void startIdleCheck() {
         watchdog.scheduleWithFixedDelay(() -> cameraQueue.execute(() -> {
             boolean liveOn = liveThread != null && liveThread.isAlive();
-            if (link != null && !liveOn && System.currentTimeMillis() - lastUse > IDLE_CLOSE_MS) dropLink();
-        }), 15, 15, java.util.concurrent.TimeUnit.SECONDS);
+            long now = System.currentTimeMillis();
+            PtpIpClient c = link;
+            if (c == null || liveOn) return;
+            if (now - lastUse > IDLE_CLOSE_MS) { dropLink(); keepScreenOn(false); return; }
+            // Keep-alive, so the camera and the adaptor don't drop an idle session.
+            if (now - Math.max(lastUse, lastPing) > PING_MS) {
+                lastPing = now;
+                try { c.ping(); } catch (Exception e) { if (c.broken) dropLink(); }
+            }
+        }), 5, 5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     // ---------- live view ----------
@@ -341,6 +409,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        keepScreenOn(false);
+        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception ignored) { }
         stopLive();
         cameraQueue.execute(this::dropLink);
     }
@@ -365,6 +435,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void disconnect() {
             stopLive();
+            keepScreenOn(false);
             cameraQueue.execute(MainActivity.this::dropLink);
         }
 

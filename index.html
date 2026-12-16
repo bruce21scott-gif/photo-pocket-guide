@@ -1245,7 +1245,7 @@ details.mine{border-color:var(--mark)}
   function livePull(){if(!SEND.live)return;var im=$("sd-lvimg");
     im.onload=function(){setTimeout(livePull,80);};im.onerror=function(){setTimeout(livePull,400);};
     im.src="/live/frame.jpg?n="+Date.now();}
-  window.ppgLiveStarted=function(name){if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");livePull();};
+  window.ppgLiveStarted=function(name){SEND.lvRetry=0;if($("sd-lvtext"))$("sd-lvtext").textContent="Live from "+(name||"the camera");livePull();};
   /* Tap-to-focus on the live picture. */
   var AF={t:0};
   document.addEventListener("click",function(e){
@@ -1274,7 +1274,9 @@ details.mine{border-color:var(--mark)}
     if(Date.now()<(SEND.meterHold||0))return;
     if(typeof x.meter==="number"){SEND.lm={meter:x.meter,iso:x.iso,f:x.f,shutter:x.shutter};applyPreview(x.meter);}
     if(SEND.t&&SEND.t.free&&!SEND.freeSynced&&x.iso){SEND.freeSynced=true;SEND.free={iso:x.iso,ap:x.f,sh:x.shutter};drawSend(SEND.t);}var m=$("sd-lvmeter");m.innerHTML="";showExposure(m,x);};
-  window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;liveSliders(false);l.hidden=true;$("sd-lv").hidden=false;
+  window.ppgLiveStopped=function(why){var was=SEND.live;SEND.live=false;var l=$("sd-live");if(!l)return;
+    /* Dropped link: reconnect by itself (twice at most) while the camera screen is still open. */
+    if(was&&why&&!$("sender").hidden&&(SEND.lvRetry||0)<2){SEND.lvRetry=(SEND.lvRetry||0)+1;$("sd-lvtext").textContent="Connection dropped, reconnecting…";liveSliders(false);setTimeout(function(){if(!$("sender").hidden&&!SEND.live)liveStart();},2500);return;}liveSliders(false);l.hidden=true;$("sd-lv").hidden=false;
     if(why){var res=$("sd-res");res.hidden=false;res.innerHTML="";res.appendChild(el("p","no",why));}};
   /* Light meter and a suggested fix. ev<0 means too dark. */
   var ISO3=[100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400];

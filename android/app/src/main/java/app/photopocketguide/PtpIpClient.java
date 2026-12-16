@@ -332,6 +332,11 @@ public class PtpIpClient implements AutoCloseable {
         }
     }
 
+    /** Keep-alive: a cheap "are you ready?" so the camera and the Wi-Fi link don't go idle. */
+    public void ping() throws IOException {
+        try { transaction(OP_NIKON_DEVICE_READY, null); } catch (PtpException e) { /* busy or not supported: still alive */ }
+    }
+
     public void startLiveView() throws IOException {
         try {
             transaction(OP_NIKON_START_LIVE_VIEW, null);
