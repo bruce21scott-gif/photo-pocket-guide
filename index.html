@@ -216,6 +216,9 @@ footer a{color:var(--accent)}
 .sender .live{position:static;background:var(--bg);padding:0 0 8px;margin:0 0 6px}
 .sender .live img{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:#000;border-radius:8px}
 .sender .live .lvpic{position:relative}
+.sender .live .pvtag{position:absolute;left:8px;bottom:8px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;pointer-events:none}
+.sender .live .pvon{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:14px}
+.sender .live .pvon input{width:20px;height:20px;accent-color:var(--accent)}
 .sender .live .afbox{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border:2px solid #fff;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.5);pointer-events:none}
 .sender .live .afbox.ok{border-color:#2ecc71}
 .sender .live .afbox.bad{border-color:#e74c3c}
@@ -1110,7 +1113,7 @@ details.mine{border-color:var(--mark)}
     var f=el("div","viewer sender");f.id="sender";f.hidden=true;
     f.innerHTML='<div class="vbar"><span class="vtitle" id="sd-head">Send to camera</span><button type="button" id="sd-close">Close</button></div>'+
       '<div class="sbody"><p class="shelp">Turn on the camera’s Wi-Fi (or plug in the WU-1a), join its Wi-Fi on this phone, and turn the mode dial to M. Then pick the settings and tap Send.</p>'+
-      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><div class="lvpic"><img id="sd-lvimg" alt="Live view from the camera"><span class="afbox" id="sd-afbox" hidden></span></div><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="lvhint" id="sd-lvhint">Tap the picture to focus there.</p><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div class="evrow" id="sd-ev"><div class="srow ev" id="sd-evhead">Brighter / darker · 0</div><div class="slide"><span>darker</span><input type="range" id="sl-ev" min="-9" max="9" step="1" value="0" aria-label="Brighter or darker"><span>brighter</span></div></div><div id="sd-lvmeter"></div></div>'+
+      '<button type="button" class="lvbtn" id="sd-lv">Live view</button><div class="live" id="sd-live" hidden><div class="lvpic"><img id="sd-lvimg" alt="Live view from the camera"><span class="afbox" id="sd-afbox" hidden></span><span class="pvtag" id="sd-pvtag" hidden></span></div><label class="pvon"><input type="checkbox" id="sd-pvon"> Show the picture as the photo will come out</label><div class="lvbar"><span id="sd-lvtext">Starting live view…</span><button type="button" class="lvshoot" id="sd-lvshoot">Take photo</button><button type="button" id="sd-lvstop">Stop</button></div><p class="lvhint" id="sd-lvhint">Tap the picture to focus there.</p><p class="shotmsg" id="sd-lvshotmsg" hidden></p><div class="evrow" id="sd-ev"><div class="srow ev" id="sd-evhead">Brighter / darker · 0</div><div class="slide"><span>darker</span><input type="range" id="sl-ev" min="-9" max="9" step="1" value="0" aria-label="Brighter or darker"><span>brighter</span></div></div><div id="sd-lvmeter"></div></div>'+
       '<div class="lensinfo" id="sd-lensinfo" hidden></div><div id="sd-rows"></div><button type="button" class="sgo" id="sd-go">Send to camera</button><div class="sres" id="sd-res" hidden></div>'+
       '<button type="button" class="shoot" id="sd-shoot"><i></i>Take photo</button><p class="shotmsg" id="sd-shotmsg" hidden></p>'+
       '<button type="button" class="sphoto" id="sd-photo">Show my last photo</button><div class="pview" id="sd-pview" hidden></div></div>';
@@ -1236,7 +1239,7 @@ details.mine{border-color:var(--mark)}
       var t=SEND.orig;SEND.orig=null;$("sender").classList.remove("free");$("sd-go").before($("sd-rows"));drawSend(t);
     }else if(!on&&SEND.t&&SEND.t.free)$("sd-live").after($("sd-rows"));
   }
-  function liveStart(){liveSliders(true);$("sd-lvmeter").before($("sd-rows"));evReset();$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
+  function liveStart(){SEND.pvEv=null;SEND.lm=null;$("sd-pvon").checked=pvOn();$("sd-lvimg").style.filter="";$("sd-pvtag").hidden=true;liveSliders(true);$("sd-lvmeter").before($("sd-rows"));evReset();$("sd-lv").hidden=true;$("sd-live").hidden=false;$("sd-lvtext").textContent="Starting live view…";$("sd-lvmeter").innerHTML="";SEND.live=true;window.PPGCamera.startLiveView();}
   function liveStop(){if(!SEND.live)return;SEND.live=false;liveSliders(false);window.PPGCamera.stopLiveView&&window.PPGCamera.stopLiveView();$("sd-live").hidden=true;$("sd-lv").hidden=false;}
   /* Frames are fetched as an image from the app (no big strings through JavaScript); the next one is asked for once the last has loaded. */
   function livePull(){if(!SEND.live)return;var im=$("sd-lvimg");
@@ -1259,8 +1262,17 @@ details.mine{border-color:var(--mark)}
     if(r&&r.ok){b.className="afbox ok";h.textContent="Focused. Tap again to refocus.";setTimeout(function(){if(b.className==="afbox ok")b.hidden=true;},2500);}
     else{b.className="afbox bad";h.textContent=(r&&r.error)||"Couldn't focus.";}};
   window.ppgLiveFrame=function(b64){var im=$("sd-lvimg");if(im&&SEND.live)im.src="data:image/jpeg;base64,"+b64;};
+  /* Exposure preview: the camera's live view auto-brightens, so darken or brighten the picture by the meter reading. */
+  function pvOn(){return localStorage.getItem("ppg-lvpreview")!=="0";}
+  function applyPreview(ev){var im=$("sd-lvimg"),tg=$("sd-pvtag");if(!im)return;
+    if(typeof ev==="number")SEND.pvEv=ev;ev=SEND.pvEv;
+    if(!pvOn()||typeof ev!=="number"||!SEND.live){im.style.filter="";tg.hidden=true;return;}
+    var e=Math.max(-4,Math.min(4,ev));im.style.filter="brightness("+Math.pow(2,e/2.2).toFixed(3)+")";
+    tg.hidden=false;tg.textContent=Math.abs(e)<0.2?"Photo preview: exposure right":"Photo preview: "+(e>0?"+":"−")+Math.abs(e).toFixed(1)+" EV "+(e>0?"too bright":"too dark");}
+  document.addEventListener("change",function(e){if(e.target&&e.target.id==="sd-pvon"){localStorage.setItem("ppg-lvpreview",e.target.checked?"1":"0");applyPreview();}});
   window.ppgLiveMeter=function(x){if(!SEND.live||!x)return;
     if(Date.now()<(SEND.meterHold||0))return;
+    if(typeof x.meter==="number"){SEND.lm={meter:x.meter,iso:x.iso,f:x.f,shutter:x.shutter};applyPreview(x.meter);}
     if(SEND.t&&SEND.t.free&&!SEND.freeSynced&&x.iso){SEND.freeSynced=true;SEND.free={iso:x.iso,ap:x.f,sh:x.shutter};drawSend(SEND.t);}var m=$("sd-lvmeter");m.innerHTML="";showExposure(m,x);};
   window.ppgLiveStopped=function(why){SEND.live=false;var l=$("sd-live");if(!l)return;liveSliders(false);l.hidden=true;$("sd-lv").hidden=false;
     if(why){var res=$("sd-res");res.hidden=false;res.innerHTML="";res.appendChild(el("p","no",why));}};
@@ -1396,6 +1408,8 @@ details.mine{border-color:var(--mark)}
   }
   function camSendValues(v){
     SEND.meterHold=Date.now()+4500;
+    var lm=SEND.lm;if(SEND.live&&lm&&lm.iso&&lm.f&&lm.shutter){var L=function(a){return Math.log(a)/Math.LN2;},n={meter:lm.meter,iso:v.iso||lm.iso,f:v.f||lm.f,shutter:v.shutter||lm.shutter};
+      n.meter+=L(n.iso/lm.iso)+L(n.shutter/lm.shutter)-2*L(n.f/lm.f);SEND.lm=n;applyPreview(n.meter);}
     var res=$("sd-res");$("sd-go").disabled=true;res.hidden=false;res.innerHTML="";res.appendChild(el("p",null,"Sending to the camera…"));
     clearTimeout(SEND.timer);SEND.timer=setTimeout(function(){window.ppgCameraResult({error:"No answer from the camera."});},30000);
     window.PPGCamera.send(JSON.stringify(v));
